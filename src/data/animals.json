@@ -1,0 +1,15 @@
+[
+  { "minKg": 0, "id": "house-cat", "name": "House Cat", "emoji": "🐱" },
+  { "minKg": 10, "id": "beagle", "name": "Beagle", "emoji": "🐶" },
+  { "minKg": 15, "id": "red-fox", "name": "Red Fox", "emoji": "🦊" },
+  { "minKg": 20, "id": "border-collie", "name": "Border Collie", "emoji": "🐕" },
+  { "minKg": 30, "id": "golden-retriever", "name": "Golden Retriever", "emoji": "🦮" },
+  { "minKg": 45, "id": "grey-wolf", "name": "Grey Wolf", "emoji": "🐺" },
+  { "minKg": 60, "id": "cheetah", "name": "Cheetah", "emoji": "🐆" },
+  { "minKg": 75, "id": "red-kangaroo", "name": "Red Kangaroo", "emoji": "🦘" },
+  { "minKg": 100, "id": "giant-panda", "name": "Giant Panda", "emoji": "🐼" },
+  { "minKg": 140, "id": "african-lion", "name": "African Lion", "emoji": "🦁" },
+  { "minKg": 180, "id": "silverback-gorilla", "name": "Silverback Gorilla", "emoji": "🦍" },
+  { "minKg": 240, "id": "grizzly-bear", "name": "Grizzly Bear", "emoji": "🐻" },
+  { "minKg": 350, "id": "polar-bear", "name": "Polar Bear", "emoji": "🐻‍❄️" }
+]
