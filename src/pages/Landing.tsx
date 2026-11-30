@@ -10,14 +10,13 @@ import {
 import { ProgressChart } from '../components/ProgressChart';
 import { AnimalClimbingSection } from '../components/landing/AnimalClimbingSection';
 import { CountUp } from '../components/landing/CountUp';
+import { HeroPhoneDemo } from '../components/landing/HeroPhoneDemo';
 import { useInView, useReducedMotion } from '../components/landing/useInView';
 
 interface LandingProps {
   onStartTracking: () => void;
   hasExistingData: boolean;
 }
-
-const ROTATING_ANIMALS = ['House Cat', 'Grey Wolf', 'Cheetah', 'Gorilla'] as const;
 
 const SAMPLE_SESSIONS: SessionPoint[] = [
   { dateKey: '2026-09-14', timestamp: new Date(2026, 8, 14).getTime(), bestWeightKg: 40, bestE1rmKg: 50.7, totalSets: 3, isWeightPr: false, isE1rmPr: false },
@@ -92,35 +91,6 @@ export function Landing({
 }: LandingProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
-
-  // Rotating hero animal word (static "Cheetah" when reduced motion is enabled)
-  const [heroRef, heroInView] = useInView<HTMLElement>({
-    threshold: 0.05,
-    rootMargin: '0px',
-    once: false,
-  });
-  const [tabHidden, setTabHidden] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? document.hidden : false
-  );
-  const [animalWordIdx, setAnimalWordIdx] = useState<number>(2); // Cheetah
-
-  useEffect(() => {
-    const onVis = () => setTabHidden(document.hidden);
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setAnimalWordIdx(2); // Static "Cheetah"
-      return;
-    }
-    if (!heroInView || tabHidden) return;
-    const id = window.setInterval(() => {
-      setAnimalWordIdx((i) => (i + 1) % ROTATING_ANIMALS.length);
-    }, 2400);
-    return () => window.clearInterval(id);
-  }, [reducedMotion, heroInView, tabHidden]);
 
   // Section scroll reveals (animate once)
   const [howRef, howInView] = useInView<HTMLElement>({ threshold: 0.12 });
@@ -242,8 +212,8 @@ export function Landing({
       </header>
 
       <main id="landing-main">
-        {/* Hero Section: Full-bleed Spottr gym backdrop + compact HUD */}
-        <section ref={heroRef} className="hero-section">
+        {/* Hero Section: Full-bleed Spottr gym backdrop */}
+        <section className="hero-section">
           <div className="hero-backdrop" aria-hidden="true">
             <img
               src="/images/bg-spottr-hero.webp"
@@ -257,21 +227,13 @@ export function Landing({
           <div className="container hero-grid">
             <div className="hero-copy">
               <h1 className="hero-title">
-                <span className="sr-only">
-                  Track your lifts in seconds. Get strong as a Cheetah.
-                </span>
-                <span aria-hidden="true">
-                  Track your lifts in seconds.{' '}
-                  <span className="hero-title__line">
-                    Get strong as a{' '}
-                    <span className="rotating-word-slot">
-                      <span key={animalWordIdx} className="rotating-word text-accent">
-                        {ROTATING_ANIMALS[animalWordIdx]}
-                      </span>
-                    </span>
-                  </span>
-                </span>
+                SPOTTR<span className="hero-title__dot" aria-hidden="true" />
               </h1>
+              <p className="hero-tagline">
+                Track your lifts in seconds.
+                <br />
+                Get strong as a beast.
+              </p>
               <p className="hero-desc">
                 Spottr is a free workout log for gym beginners. Record weight and reps between
                 sets, track personal records over time, and compare your heaviest lift to real
@@ -290,6 +252,10 @@ export function Landing({
                   </span>
                 </button>
               </div>
+            </div>
+
+            <div className="hero-visual">
+              <HeroPhoneDemo />
             </div>
           </div>
         </section>
