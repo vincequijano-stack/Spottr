@@ -436,34 +436,20 @@ a {
   object-position: left 18%;
   transform: scale(1.08);
   opacity: 0.78;
-  filter: blur(5px) brightness(0.56) contrast(1.08) saturate(0.85);
+  filter: brightness(0.56) contrast(1.08) saturate(0.85);
 }
 
 .hero-backdrop__img {
   position: absolute;
-  bottom: -2%;
-  right: 4%;
-  height: 110%;
-  width: auto;
-  max-width: 66%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
   object-fit: cover;
-  object-position: center 75%;
-  opacity: 0.96;
-  filter: contrast(1.06) saturate(0.95);
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    #000 32%,
-    #000 90%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    #000 32%,
-    #000 90%,
-    transparent 100%
-  );
+  object-position: left center;
+  transform: scaleX(-1);
+  opacity: 1;
+  filter: brightness(1.24) contrast(1.26) saturate(1.14);
 }
 
 .hero-backdrop__scrim {
@@ -472,28 +458,28 @@ a {
   background:
     linear-gradient(
       90deg,
-      rgba(14, 15, 14, 0.62) 0%,
-      rgba(14, 15, 14, 0.44) 38%,
-      rgba(14, 15, 14, 0.16) 66%,
+      rgba(14, 15, 14, 0.58) 0%,
+      rgba(14, 15, 14, 0.36) 42%,
+      rgba(14, 15, 14, 0.14) 76%,
       rgba(14, 15, 14, 0.24) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(14, 15, 14, 0.32) 0%,
+      rgba(14, 15, 14, 0.24) 0%,
       transparent 20%,
-      transparent 82%,
+      transparent 80%,
       var(--bg) 100%
     );
 }
 
 [data-theme='light'] .hero-backdrop__fill {
   opacity: 0.24;
-  filter: grayscale(1) blur(5px) brightness(1.1) contrast(1.04);
+  filter: grayscale(1) brightness(1.1) contrast(1.04);
 }
 
 [data-theme='light'] .hero-backdrop__img {
-  opacity: 0.62;
-  filter: grayscale(0.4) contrast(1.02);
+  opacity: 0.55;
+  filter: brightness(1.26) contrast(1.24) saturate(1.12);
 }
 
 [data-theme='light'] .hero-backdrop__scrim {
@@ -501,9 +487,9 @@ a {
     linear-gradient(
       90deg,
       rgba(247, 247, 244, 0.78) 0%,
-      rgba(247, 247, 244, 0.62) 42%,
-      rgba(247, 247, 244, 0.22) 72%,
-      rgba(247, 247, 244, 0.3) 100%
+      rgba(247, 247, 244, 0.56) 42%,
+      rgba(247, 247, 244, 0.14) 72%,
+      rgba(247, 247, 244, 0.22) 100%
     ),
     linear-gradient(
       180deg,
@@ -639,14 +625,6 @@ a {
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(184, 243, 74, 0.08) inset;
   overflow: hidden;
-}
-
-@supports (backdrop-filter: blur(16px)) {
-  .hero-hud-card {
-    background: rgba(18, 21, 18, 0.72);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-  }
 }
 
 [data-theme='light'] .hero-hud-card {
@@ -1077,13 +1055,6 @@ a {
   gap: 4px;
 }
 
-@supports (backdrop-filter: blur(1px)) {
-  .float-card {
-    background: var(--surface-glass);
-    backdrop-filter: blur(10px);
-  }
-}
-
 .float-card--tl {
   top: 20px;
   left: 0;
@@ -1246,21 +1217,21 @@ a {
   overflow: hidden;
 }
 
-/* 1. Full-bleed B&W cast-iron weight plates (How Spottr works) */
+/* 1. Spottr workflow artwork (How Spottr works) */
 .section-bg-how-plates__img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center center;
-  filter: grayscale(1) contrast(1.22) brightness(0.42);
+  object-position: right center;
+  filter: brightness(0.96) contrast(1.28) saturate(1.12);
   opacity: 0.72;
 }
 
 [data-theme='light'] .section-bg-how-plates__img {
-  filter: grayscale(1) contrast(1.06) brightness(1.08);
-  opacity: 0.18;
+  filter: contrast(1.24) brightness(1.06) saturate(1.1);
+  opacity: 0.22;
 }
 
 .section-bg-how-plates__scrim {
@@ -1269,8 +1240,8 @@ a {
   background: linear-gradient(
     180deg,
     var(--bg-tinted) 0%,
-    rgba(14, 15, 14, 0.38) 18%,
-    rgba(14, 15, 14, 0.34) 82%,
+    rgba(14, 15, 14, 0.5) 18%,
+    rgba(14, 15, 14, 0.48) 82%,
     var(--bg-tinted) 100%
   );
 }
@@ -1285,169 +1256,139 @@ a {
   );
 }
 
-/* 2. Full-bleed B&W dumbbell rack + subtle lime glow (What you get) */
+/* 2. Spottr hero gym backdrop (What you get) */
 .section-bg-dumbbells__img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center center;
-  filter: grayscale(1) contrast(1.16) brightness(0.45);
-  opacity: 0.68;
+  object-position: left bottom;
+  filter: brightness(0.94) contrast(1.28) saturate(1.12);
+  opacity: 0.66;
 }
 
 [data-theme='light'] .section-bg-dumbbells__img {
-  filter: grayscale(1) contrast(1.06) brightness(1.06);
-  opacity: 0.2;
+  filter: contrast(1.24) brightness(1.06) saturate(1.1);
+  opacity: 0.22;
 }
 
 .section-bg-dumbbells__scrim {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 55% 45% at 85% 15%, var(--hero-glow) 0%, transparent 70%),
-    linear-gradient(
-      180deg,
-      var(--bg) 0%,
-      rgba(14, 15, 14, 0.38) 18%,
-      rgba(14, 15, 14, 0.34) 82%,
-      var(--bg) 100%
-    );
+  background: linear-gradient(
+    180deg,
+    var(--bg) 0%,
+    rgba(14, 15, 14, 0.54) 18%,
+    rgba(14, 15, 14, 0.52) 82%,
+    var(--bg) 100%
+  );
 }
 
 [data-theme='light'] .section-bg-dumbbells__scrim {
-  background:
-    radial-gradient(ellipse 55% 45% at 85% 15%, var(--hero-glow) 0%, transparent 70%),
-    linear-gradient(
-      180deg,
-      var(--bg) 0%,
-      rgba(247, 247, 244, 0.52) 18%,
-      rgba(247, 247, 244, 0.48) 82%,
-      var(--bg) 100%
-    );
+  background: linear-gradient(
+    180deg,
+    var(--bg) 0%,
+    rgba(247, 247, 244, 0.52) 18%,
+    rgba(247, 247, 244, 0.48) 82%,
+    var(--bg) 100%
+  );
 }
 
-/* 3. Deeply faded macro iron weight-plate texture + upward lime glow (Progress) */
+/* 3. Spottr progression chart & animal silhouettes backdrop (Progress) */
 .section-bg-plates__img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 78% 92%;
-  transform: scale(1.25);
-  opacity: 0.16;
-  filter: grayscale(0.45) contrast(1.15);
+  object-position: right top;
+  transform: none;
+  opacity: 0.7;
+  filter: brightness(0.96) contrast(1.28) saturate(1.12);
 }
 
 [data-theme='light'] .section-bg-plates__img {
-  opacity: 0.07;
-  filter: grayscale(0.75) contrast(1.05);
+  opacity: 0.2;
+  filter: contrast(1.24) brightness(1.05) saturate(1.1);
 }
 
 .section-bg-plates__scrim {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 68% 54% at 50% 62%, var(--hero-glow) 0%, transparent 72%),
-    linear-gradient(180deg, var(--bg-tinted) 0%, transparent 22%, transparent 78%, var(--bg-tinted) 100%);
+  background: linear-gradient(
+    180deg,
+    var(--bg-tinted) 0%,
+    rgba(14, 15, 14, 0.52) 22%,
+    rgba(14, 15, 14, 0.5) 78%,
+    var(--bg-tinted) 100%
+  );
 }
 
-/* 4. Dynamic monochrome animal artwork watermark (Animal ladder) */
-.section-bg-animal__layer {
+/* 4. Spottr strength evolution & bar chart artwork (Animal ladder) */
+.section-bg-animal__img {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transform: scale(1.04);
-}
-
-.section-bg-animal__layer.is-active {
-  opacity: 0.44;
-  transform: scale(1);
-}
-
-[data-theme='light'] .section-bg-animal__layer.is-active {
-  opacity: 0.14;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .section-bg-animal__layer {
-    transition: opacity 420ms ease, transform 520ms ease;
-  }
-}
-
-.section-bg-animal__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
-  filter: grayscale(0.65) contrast(1.18) brightness(0.76);
+  object-position: center 74%;
+  opacity: 0.72;
+  filter: brightness(0.96) contrast(1.28) saturate(1.12);
 }
 
 [data-theme='light'] .section-bg-animal__img {
-  filter: grayscale(1) contrast(1.06) brightness(1.14);
+  opacity: 0.22;
+  filter: contrast(1.24) brightness(1.08) saturate(1.1);
 }
 
 .section-bg-animal__scrim {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 64% 52% at 50% 48%, var(--hero-glow) 0%, transparent 74%),
-    linear-gradient(
-      180deg,
-      var(--bg) 0%,
-      rgba(14, 15, 14, 0.28) 16%,
-      rgba(14, 15, 14, 0.28) 84%,
-      var(--bg) 100%
-    );
+  background: linear-gradient(
+    180deg,
+    var(--bg) 0%,
+    rgba(14, 15, 14, 0.48) 18%,
+    rgba(14, 15, 14, 0.48) 82%,
+    var(--bg) 100%
+  );
 }
 
 [data-theme='light'] .section-bg-animal__scrim {
-  background:
-    radial-gradient(ellipse 64% 52% at 50% 48%, var(--hero-glow) 0%, transparent 74%),
-    linear-gradient(
-      180deg,
-      var(--bg) 0%,
-      rgba(247, 247, 244, 0.48) 16%,
-      rgba(247, 247, 244, 0.48) 84%,
-      var(--bg) 100%
-    );
+  background: linear-gradient(
+    180deg,
+    var(--bg) 0%,
+    rgba(247, 247, 244, 0.52) 16%,
+    rgba(247, 247, 244, 0.52) 84%,
+    var(--bg) 100%
+  );
 }
 
 .section-bg--animal .animal-slider-card {
-  background: rgba(16, 18, 16, 0.82);
-}
-
-@supports (backdrop-filter: blur(12px)) {
-  .section-bg--animal .animal-slider-card {
-    background: rgba(16, 18, 16, 0.72);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
+  background: rgba(16, 18, 16, 0.88);
 }
 
 [data-theme='light'] .section-bg--animal .animal-slider-card {
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.92);
 }
 
-/* 5. Softly blurred B&W industrial gym lockers (FAQ) */
+/* 5. Spottr gym bench & FAQ icons artwork (FAQ) */
 .section-bg-lockers__img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center center;
-  filter: grayscale(1) contrast(1.12) brightness(0.36) blur(1.5px);
-  transform: scale(1.03);
-  opacity: 0.64;
+  object-position: right center;
+  filter: brightness(0.96) contrast(1.28) saturate(1.12);
+  transform: none;
+  opacity: 0.72;
 }
 
 [data-theme='light'] .section-bg-lockers__img {
-  filter: grayscale(1) contrast(1.05) brightness(1.08) blur(1.5px);
-  transform: scale(1.03);
-  opacity: 0.17;
+  filter: contrast(1.24) brightness(1.06) saturate(1.1);
+  transform: none;
+  opacity: 0.22;
 }
 
 .section-bg-lockers__scrim {
@@ -1456,8 +1397,8 @@ a {
   background: linear-gradient(
     180deg,
     var(--bg) 0%,
-    rgba(14, 15, 14, 0.42) 18%,
-    rgba(14, 15, 14, 0.38) 82%,
+    rgba(14, 15, 14, 0.52) 18%,
+    rgba(14, 15, 14, 0.48) 82%,
     var(--bg) 100%
   );
 }
@@ -1472,27 +1413,17 @@ a {
   );
 }
 
-/* Frosted glass contrast boost for cards over photo backgrounds */
+/* Solid high-contrast surfaces for cards over photo backgrounds */
 .section-bg--how-plates .step-item__card,
 .section-bg--dumbbells .workflow-card,
 .section-bg--lockers .faq-item {
-  background: rgba(18, 20, 18, 0.82);
-}
-
-@supports (backdrop-filter: blur(12px)) {
-  .section-bg--how-plates .step-item__card,
-  .section-bg--dumbbells .workflow-card,
-  .section-bg--lockers .faq-item {
-    background: rgba(18, 20, 18, 0.74);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
+  background: rgba(18, 20, 18, 0.88);
 }
 
 [data-theme='light'] .section-bg--how-plates .step-item__card,
 [data-theme='light'] .section-bg--dumbbells .workflow-card,
 [data-theme='light'] .section-bg--lockers .faq-item {
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.92);
 }
 
 .section--tinted {
@@ -1589,16 +1520,9 @@ a {
   font-weight: 500;
 }
 
-/* Subtle Glassmorphism Card Polish (with solid fallback) */
+/* Solid Card Surface */
 .glass-card {
   background: var(--bg-secondary);
-}
-
-@supports (backdrop-filter: blur(1px)) {
-  .glass-card {
-    background: var(--surface-glass);
-    backdrop-filter: blur(8px);
-  }
 }
 
 /* Progress KPI strip + Wide Chart layout */
@@ -1657,13 +1581,6 @@ a {
   display: flex;
   flex-direction: column;
   gap: 22px;
-}
-
-@supports (backdrop-filter: blur(1px)) {
-  .animal-slider-card {
-    background: var(--surface-glass);
-    backdrop-filter: blur(8px);
-  }
 }
 
 .animal-slider__top {
@@ -2935,9 +2852,9 @@ a {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 84%;
-  opacity: 0.56;
-  filter: grayscale(0.35) contrast(1.08);
+  object-position: left center;
+  opacity: 0.88;
+  filter: brightness(1.06) contrast(1.26) saturate(1.12);
 }
 
 .final-cta-backdrop__scrim {
@@ -2946,10 +2863,10 @@ a {
   background:
     linear-gradient(
       90deg,
-      rgba(18, 20, 18, 0.72) 0%,
-      rgba(18, 20, 18, 0.54) 46%,
-      rgba(18, 20, 18, 0.28) 80%,
-      rgba(18, 20, 18, 0.38) 100%
+      rgba(18, 20, 18, 0.76) 0%,
+      rgba(18, 20, 18, 0.56) 46%,
+      rgba(18, 20, 18, 0.34) 80%,
+      rgba(18, 20, 18, 0.44) 100%
     ),
     linear-gradient(
       180deg,
@@ -2961,8 +2878,8 @@ a {
 }
 
 [data-theme='light'] .final-cta-backdrop__img {
-  opacity: 0.22;
-  filter: grayscale(1) contrast(1.04) brightness(1.06);
+  opacity: 0.28;
+  filter: contrast(1.24) brightness(1.08) saturate(1.1);
 }
 
 [data-theme='light'] .final-cta-backdrop__scrim {
@@ -3190,6 +3107,14 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(14, 15, 14, 0.78) 0%,
+      rgba(14, 15, 14, 0.86) 55%,
+      rgba(14, 15, 14, 0.91) 100%
+    ),
+    url('/images/bg-spottr-hero.webp') center / cover no-repeat fixed;
 }
 
 .topbar {
@@ -5130,34 +5055,9 @@ a {
   border-radius: var(--radius-sm);
 }
 
-.animal-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .animal-art.is-locked {
   filter: grayscale(0.9);
   opacity: 0.5;
-}
-
-.animal-art__badge {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  background: #0e0f0e;
-  border: 1px solid #2b312a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.1rem;
-}
-
-.animal-art--sm .animal-art__badge {
-  display: none;
 }
 
 .animal-art--emblem {
@@ -5681,33 +5581,29 @@ a {
     display: none;
   }
   .hero-backdrop__img {
-    top: 0;
-    bottom: auto;
-    right: 0;
+    inset: 0;
     width: 100%;
     max-width: none;
     height: 100%;
-    object-position: center 35%;
-    opacity: 0.32;
-    -webkit-mask-image: none;
-    mask-image: none;
+    object-position: left bottom;
+    opacity: 0.72;
   }
   .hero-backdrop__scrim {
     background: linear-gradient(
       180deg,
-      rgba(14, 15, 14, 0.72) 0%,
-      rgba(14, 15, 14, 0.56) 48%,
+      rgba(14, 15, 14, 0.62) 0%,
+      rgba(14, 15, 14, 0.42) 48%,
       var(--bg) 100%
     );
   }
   [data-theme='light'] .hero-backdrop__img {
-    opacity: 0.2;
+    opacity: 0.3;
   }
   [data-theme='light'] .hero-backdrop__scrim {
     background: linear-gradient(
       180deg,
-      rgba(247, 247, 244, 0.86) 0%,
-      rgba(247, 247, 244, 0.72) 50%,
+      rgba(247, 247, 244, 0.84) 0%,
+      rgba(247, 247, 244, 0.68) 50%,
       var(--bg) 100%
     );
   }
@@ -5716,7 +5612,7 @@ a {
   }
   .final-cta-backdrop__img {
     width: 100%;
-    opacity: 0.28;
+    opacity: 0.45;
   }
   .final-cta-backdrop__scrim {
     background: linear-gradient(
@@ -5797,6 +5693,9 @@ a {
 
   .workspace-shell {
     grid-template-columns: 1fr;
+  }
+  .workspace-main {
+    background-attachment: scroll;
   }
   .sidebar {
     display: none;
@@ -5946,12 +5845,6 @@ a {
     transform: translateY(110%);
     opacity: 0;
     pointer-events: none;
-  }
-  @supports (backdrop-filter: blur(1px)) {
-    .mobile-sticky-cta {
-      background: var(--surface-glass);
-      backdrop-filter: blur(12px);
-    }
   }
   .mobile-sticky-cta.is-shown {
     transform: translateY(0);

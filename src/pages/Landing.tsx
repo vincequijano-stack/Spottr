@@ -8,10 +8,8 @@ import {
   SpottrMark,
 } from '../components/Icons';
 import { ProgressChart } from '../components/ProgressChart';
-import { ANIMAL_ARTWORK_MAP } from '../components/landing/animalArt';
 import { AnimalClimbingSection } from '../components/landing/AnimalClimbingSection';
 import { CountUp } from '../components/landing/CountUp';
-import { HeroPhoneDemo } from '../components/landing/HeroPhoneDemo';
 import { useInView, useReducedMotion } from '../components/landing/useInView';
 
 interface LandingProps {
@@ -20,18 +18,6 @@ interface LandingProps {
 }
 
 const ROTATING_ANIMALS = ['House Cat', 'Grey Wolf', 'Cheetah', 'Gorilla'] as const;
-
-const ANIMAL_BACKDROPS = [
-  { id: 'grey-wolf', art: ANIMAL_ARTWORK_MAP['grey-wolf'] },
-  { id: 'silverback-gorilla', art: ANIMAL_ARTWORK_MAP['silverback-gorilla'] },
-  { id: 'grizzly-bear', art: ANIMAL_ARTWORK_MAP['grizzly-bear'] },
-] as const;
-
-function getAnimalBackdropId(kg: number): 'grey-wolf' | 'silverback-gorilla' | 'grizzly-bear' {
-  if (kg >= 240) return 'grizzly-bear';
-  if (kg >= 140) return 'silverback-gorilla';
-  return 'grey-wolf';
-}
 
 const SAMPLE_SESSIONS: SessionPoint[] = [
   { dateKey: '2026-09-14', timestamp: new Date(2026, 8, 14).getTime(), bestWeightKg: 40, bestE1rmKg: 50.7, totalSets: 3, isWeightPr: false, isE1rmPr: false },
@@ -105,9 +91,7 @@ export function Landing({
   hasExistingData,
 }: LandingProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [animalWeightKg, setAnimalWeightKg] = useState<number>(50);
   const reducedMotion = useReducedMotion();
-  const activeBackdropId = getAnimalBackdropId(animalWeightKg);
 
   // Rotating hero animal word (static "Cheetah" when reduced motion is enabled)
   const [heroRef, heroInView] = useInView<HTMLElement>({
@@ -258,49 +242,17 @@ export function Landing({
       </header>
 
       <main id="landing-main">
-        {/* Hero Section: Full-bleed lifting photo + bold lime geometry + compact HUD */}
+        {/* Hero Section: Full-bleed Spottr gym backdrop + compact HUD */}
         <section ref={heroRef} className="hero-section">
           <div className="hero-backdrop" aria-hidden="true">
             <img
-              src="/images/hero-athlete.jpg"
-              alt=""
-              className="hero-backdrop__fill"
-              decoding="async"
-              fetchPriority="high"
-            />
-            <img
-              src="/images/hero-athlete.jpg"
+              src="/images/bg-spottr-hero.webp"
               alt=""
               className="hero-backdrop__img"
               decoding="async"
               fetchPriority="high"
             />
             <div className="hero-backdrop__scrim" />
-            <svg
-              className="hero-geo-svg"
-              viewBox="0 0 1440 800"
-              preserveAspectRatio="xMaxYMid slice"
-              fill="none"
-            >
-              <defs>
-                <linearGradient id="spottr-ribbon" x1="1420" y1="0" x2="860" y2="800" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="currentColor" stopOpacity="0.95" />
-                  <stop offset="55%" stopColor="currentColor" stopOpacity="0.45" />
-                  <stop offset="100%" stopColor="currentColor" stopOpacity="0.18" />
-                </linearGradient>
-              </defs>
-              {/* Bold diagonal lime ribbon on right edge */}
-              <polygon points="1415,0 1440,0 1440,145 1030,800 955,800" fill="url(#spottr-ribbon)" />
-              {/* Crisp geometric accent framing lines */}
-              <line x1="1335" y1="0" x2="915" y2="800" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.5" />
-              <line x1="1440" y1="240" x2="1120" y2="800" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.45" />
-              <polyline
-                points="1075,160 1125,75 1440,75"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeOpacity="0.48"
-              />
-            </svg>
           </div>
           <div className="container hero-grid">
             <div className="hero-copy">
@@ -339,10 +291,6 @@ export function Landing({
                 </button>
               </div>
             </div>
-
-            <div className="hero-visual">
-              <HeroPhoneDemo />
-            </div>
           </div>
         </section>
 
@@ -354,7 +302,7 @@ export function Landing({
         >
           <div className="section-bg-layer" aria-hidden="true">
             <img
-              src="/images/bg-plates.webp"
+              src="/images/bg-spottr-workflow.webp"
               alt=""
               className="section-bg-how-plates__img"
               loading="lazy"
@@ -460,7 +408,7 @@ export function Landing({
         >
           <div className="section-bg-layer" aria-hidden="true">
             <img
-              src="/images/bg-dumbbells.jpg"
+              src="/images/bg-spottr-hero.webp"
               alt=""
               className="section-bg-dumbbells__img"
               loading="lazy"
@@ -545,7 +493,7 @@ export function Landing({
         >
           <div className="section-bg-layer" aria-hidden="true">
             <img
-              src="/images/hero-athlete.jpg"
+              src="/images/bg-spottr-progress.webp"
               alt=""
               className="section-bg-plates__img"
               loading="lazy"
@@ -656,23 +604,13 @@ export function Landing({
           className={`section section-bg--animal ${animalsInView ? 'is-visible' : ''}`}
         >
           <div className="section-bg-layer" aria-hidden="true">
-            {ANIMAL_BACKDROPS.map(({ id, art }) => (
-              <picture
-                key={id}
-                className={`section-bg-animal__layer ${activeBackdropId === id ? 'is-active' : ''}`}
-              >
-                <source srcSet={art.webp} type="image/webp" />
-                <img
-                  src={art.fallback}
-                  alt=""
-                  className="section-bg-animal__img"
-                  width={art.width}
-                  height={art.height}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </picture>
-            ))}
+            <img
+              src="/images/bg-spottr-progress.webp"
+              alt=""
+              className="section-bg-animal__img"
+              loading="lazy"
+              decoding="async"
+            />
             <div className="section-bg-animal__scrim" />
           </div>
           <div className="container">
@@ -685,7 +623,7 @@ export function Landing({
             </div>
 
             <div className="reveal reveal--d1">
-              <AnimalClimbingSection onWeightChange={setAnimalWeightKg} />
+              <AnimalClimbingSection />
             </div>
           </div>
         </section>
@@ -698,7 +636,7 @@ export function Landing({
         >
           <div className="section-bg-layer" aria-hidden="true">
             <img
-              src="/images/bg-lockers.jpg"
+              src="/images/bg-spottr-faq.webp"
               alt=""
               className="section-bg-lockers__img"
               loading="lazy"
@@ -741,34 +679,17 @@ export function Landing({
           </div>
         </section>
 
-        {/* Final CTA: Editorial barbell backdrop + bold diagonal lime ribbon */}
+        {/* Final CTA: Spottr gym backdrop */}
         <section ref={finalCtaRef} className="final-cta-section">
           <div className="final-cta-backdrop" aria-hidden="true">
             <img
-              src="/images/hero-athlete.jpg"
+              src="/images/bg-spottr-hero.webp"
               alt=""
               className="final-cta-backdrop__img"
               loading="lazy"
               decoding="async"
             />
             <div className="final-cta-backdrop__scrim" />
-            <svg
-              className="final-cta-geo-svg"
-              viewBox="0 0 1440 420"
-              preserveAspectRatio="xMaxYMid slice"
-              fill="none"
-            >
-              <defs>
-                <linearGradient id="spottr-cta-ribbon" x1="1420" y1="0" x2="1080" y2="420" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="currentColor" stopOpacity="0.92" />
-                  <stop offset="65%" stopColor="currentColor" stopOpacity="0.42" />
-                  <stop offset="100%" stopColor="currentColor" stopOpacity="0.15" />
-                </linearGradient>
-              </defs>
-              <polygon points="1390,0 1440,0 1440,85 1170,420 1105,420" fill="url(#spottr-cta-ribbon)" />
-              <line x1="1320" y1="0" x2="1055" y2="420" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.48" />
-              <line x1="1440" y1="150" x2="1245" y2="420" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.42" />
-            </svg>
           </div>
           <div className="container final-cta">
             <div className="final-cta__copy">
