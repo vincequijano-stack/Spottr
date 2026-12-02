@@ -1,21 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ANIMAL_LADDER, type CalendarCell, type SessionPoint } from '../lib';
 import { ConsistencyCalendar } from '../components/ConsistencyCalendar';
 import {
   IconArrowRight,
+  IconChart,
   IconClose,
   IconMenu,
+  IconPaw,
+  IconPlay,
+  IconShield,
   SpottrMark,
 } from '../components/Icons';
 import { ProgressChart } from '../components/ProgressChart';
 import { AnimalClimbingSection } from '../components/landing/AnimalClimbingSection';
 import { CountUp } from '../components/landing/CountUp';
-import { HeroPhoneDemo } from '../components/landing/HeroPhoneDemo';
 import { useInView, useReducedMotion } from '../components/landing/useInView';
 
 interface LandingProps {
   onStartTracking: () => void;
   hasExistingData: boolean;
+}
+
+function renderWithSpottr(text: string, display = false): ReactNode {
+  const parts = text.split(/(Spottr|SPOTTR)/g);
+  return parts.map((part, idx) => {
+    if (part === 'Spottr' || part === 'SPOTTR') {
+      const prefix = part.slice(0, 3);
+      const ttr = part.slice(3);
+      return (
+        <span key={idx}>
+          {prefix}
+          <span className={display ? 'spottr-ttr spottr-ttr--display' : 'spottr-ttr'}>{ttr}</span>
+        </span>
+      );
+    }
+    return part;
+  });
 }
 
 const SAMPLE_SESSIONS: SessionPoint[] = [
@@ -123,7 +143,23 @@ export function Landing({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
   const showMobileStickyCta = heroCtaPassed && !finalCtaVisible;
+
+  const scrollToTop = () => {
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+  };
 
   const scrollToSection = (id: string) => {
     setMenuOpen(false);
@@ -140,21 +176,26 @@ export function Landing({
       </a>
 
       {/* Header / Navigation */}
-      <header className="site-header">
+      <header className="site-header site-header--landing">
         <div className="container site-header__inner">
           <a
             href="#home"
             className="brand-link"
             onClick={(e) => {
               e.preventDefault();
-              window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+              scrollToTop();
             }}
           >
-            <SpottrMark size={28} />
-            <span className="brand-wordmark">SPOTTR</span>
+            <SpottrMark size={26} className="brand-mark--neon" />
+            <span className="brand-wordmark brand-wordmark--hero">
+              SPO<span className="brand-wordmark__accent">TTR</span>
+            </span>
           </a>
 
-          <nav className="site-nav" aria-label="Primary navigation">
+          <nav className="site-nav site-nav--hero" aria-label="Primary navigation">
+            <button type="button" className="nav-link" onClick={scrollToTop}>
+              Home
+            </button>
             <button type="button" className="nav-link" onClick={() => scrollToSection('how-it-works')}>
               How it works
             </button>
@@ -172,14 +213,14 @@ export function Landing({
           <div className="site-header__actions">
             <button
               type="button"
-              className="btn btn--primary btn--sm btn--interactive"
+              className="btn hero-nav-cta btn--interactive"
               onClick={onStartTracking}
             >
-              {hasExistingData ? 'Open tracker' : 'Open log'}
+              {hasExistingData ? 'Open Tracker' : 'Open Log'}
             </button>
             <button
               type="button"
-              className="icon-btn mobile-menu-btn"
+              className="icon-btn mobile-menu-btn mobile-menu-btn--hero"
               onClick={() => setMenuOpen((o) => !o)}
               aria-expanded={menuOpen}
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -190,7 +231,10 @@ export function Landing({
         </div>
 
         {menuOpen && (
-          <nav className="mobile-drawer" aria-label="Mobile navigation">
+          <nav className="mobile-drawer mobile-drawer--hero" aria-label="Mobile navigation">
+            <button type="button" className="mobile-drawer__link" onClick={scrollToTop}>
+              Home
+            </button>
             <button type="button" className="mobile-drawer__link" onClick={() => scrollToSection('how-it-works')}>
               How it works
             </button>
@@ -203,8 +247,8 @@ export function Landing({
             <button type="button" className="mobile-drawer__link" onClick={() => scrollToSection('faq')}>
               FAQ
             </button>
-            <button type="button" className="btn btn--primary btn--full" onClick={onStartTracking}>
-              {hasExistingData ? 'Open tracker' : 'Start logging'}
+            <button type="button" className="btn hero-nav-cta btn--full" onClick={onStartTracking}>
+              {hasExistingData ? 'Open Tracker' : 'Start Workout'}
               <IconArrowRight size={17} />
             </button>
           </nav>
@@ -212,52 +256,73 @@ export function Landing({
       </header>
 
       <main id="landing-main">
-        {/* Hero Section: Full-bleed Spottr gym backdrop */}
-        <section className="hero-section">
+        {/* Hero Section: Centered cinematic layout over exact squat rack photography */}
+        <section id="home" className="hero-section hero-section--cinematic">
           <div className="hero-backdrop" aria-hidden="true">
-            <img
-              src="/images/bg-spottr-hero.webp"
-              alt=""
-              className="hero-backdrop__img"
-              decoding="async"
-              fetchPriority="high"
-            />
+            <div className="hero-backdrop__photo" />
             <div className="hero-backdrop__scrim" />
+            <div className="hero-backdrop__grid" />
           </div>
-          <div className="container hero-grid">
-            <div className="hero-copy">
-              <h1 className="hero-title">
-                SPOTTR<span className="hero-title__dot" aria-hidden="true" />
-              </h1>
-              <p className="hero-tagline">
-                Track your lifts in seconds.
-                <br />
-                Get strong as a beast.
-              </p>
-              <p className="hero-desc">
-                Spottr is a free workout log for gym beginners. Record weight and reps between
-                sets, track personal records over time, and compare your heaviest lift to real
-                animals.
-              </p>
 
-              <div ref={heroCtaRef} className="hero-cta-row">
-                <button
-                  type="button"
-                  className="btn btn--primary btn--lg btn--pill btn--interactive"
-                  onClick={onStartTracking}
-                >
-                  {hasExistingData ? 'Open your workout log' : 'Start logging'}
-                  <span className="btn-arrow" aria-hidden="true">
-                    <IconArrowRight size={18} />
-                  </span>
-                </button>
-              </div>
+          <div className="container hero-center">
+            <h1 className="hero-title">
+              <span className="hero-title__brand">
+                <span className="hero-title__base">SPO</span>
+                <span className="hero-title__accent">TTR</span>
+              </span>
+            </h1>
+
+            <p className="hero-desc">
+              The digital workout partner that spots your progress and tracks every lift.
+            </p>
+
+            <div ref={heroCtaRef} className="hero-cta-row">
+              <button
+                type="button"
+                className="btn hero-btn hero-btn--primary btn--interactive"
+                onClick={onStartTracking}
+              >
+                {hasExistingData ? 'Continue Workout' : 'Start Workout'}
+                <span className="btn-arrow" aria-hidden="true">
+                  <IconArrowRight size={18} />
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn hero-btn hero-btn--secondary"
+                onClick={() => scrollToSection('how-it-works')}
+              >
+                <IconPlay size={14} />
+                <span>See How It Works</span>
+              </button>
             </div>
 
-            <div className="hero-visual">
-              <HeroPhoneDemo />
-            </div>
+            <ul className="hero-pillars" aria-label="Key highlights">
+              <li className="hero-pillar">
+                <IconShield size={14} />
+                <span>BEGINNER FRIENDLY</span>
+              </li>
+              <li className="hero-pillar">
+                <IconChart size={14} />
+                <span>PROGRESS &amp; PR TRACKING</span>
+              </li>
+              <li className="hero-pillar">
+                <IconPaw size={14} />
+                <span>ANIMAL STRENGTH RANKS</span>
+              </li>
+            </ul>
           </div>
+
+          <button
+            type="button"
+            className="hero-scroll-btn"
+            onClick={() => scrollToSection('how-it-works')}
+            aria-label="Scroll to how Spottr works"
+          >
+            <span className="hero-scroll-pill" aria-hidden="true">
+              <span className="hero-scroll-dot" />
+            </span>
+          </button>
         </section>
 
         {/* 4-Step Guide: How Spottr works (Timeline) */}
@@ -267,28 +332,20 @@ export function Landing({
           className={`section section--tinted section-bg--how-plates ${howInView ? 'is-visible' : ''}`}
         >
           <div className="section-bg-layer" aria-hidden="true">
-            <img
-              src="/images/bg-spottr-workflow.webp"
-              alt=""
-              className="section-bg-how-plates__img"
-              loading="lazy"
-              decoding="async"
-            />
+            <div className="section-bg-photo section-bg-how-plates__photo" />
             <div className="section-bg-how-plates__scrim" />
+            <div className="section-bg-grid" />
           </div>
           <div className="container">
             <div className="section-head reveal">
-              <h2 className="section-title">How Spottr works</h2>
-              <p className="section-sub">
-                From opening the site to seeing progress — in four steps.
-              </p>
+              <h2 className="section-title">{renderWithSpottr('How Spottr works', true)}</h2>
             </div>
 
             <ol className="steps-list">
               <li className="step-item reveal reveal--d1">
                 <span className="step-item__num" aria-hidden="true">1</span>
                 <div className="step-item__card glass-card">
-                  <h3 className="step-item__title">Open Spottr</h3>
+                  <h3 className="step-item__title">{renderWithSpottr('Open Spottr')}</h3>
                   <p className="step-item__body">
                     No account, no setup. Common lifts like Bench Press, Squat, and Deadlift are
                     already there.
@@ -381,14 +438,11 @@ export function Landing({
               decoding="async"
             />
             <div className="section-bg-dumbbells__scrim" />
+            <div className="section-bg-grid" />
           </div>
           <div className="container">
             <div className="section-head reveal">
               <h2 className="section-title">What you get</h2>
-              <p className="section-sub">
-                Open the site on your phone and log a set in under 10 seconds. Everything you need
-                for your next set is already filled in.
-              </p>
             </div>
 
             <div className="workflow-grid">
@@ -415,8 +469,9 @@ export function Landing({
                 <span className="workflow-card__step">02</span>
                 <h3 className="workflow-card__title">Clear progress, no daily streaks</h3>
                 <p className="workflow-card__body">
-                  Spottr marks every personal record, estimates the most you could lift once, and
-                  tracks weekly training days so rest days never feel like failure.
+                  {renderWithSpottr(
+                    'Spottr marks every personal record, estimates the most you could lift once, and tracks weekly training days so rest days never feel like failure.'
+                  )}
                 </p>
                 <div className="ui-snippet" aria-label="Example progress summary">
                   <div className="ui-snippet__row">
@@ -458,22 +513,13 @@ export function Landing({
           className={`section section--tinted section-bg--plates ${progressInView ? 'is-visible' : ''}`}
         >
           <div className="section-bg-layer" aria-hidden="true">
-            <img
-              src="/images/bg-spottr-progress.webp"
-              alt=""
-              className="section-bg-plates__img"
-              loading="lazy"
-              decoding="async"
-            />
+            <div className="section-bg-photo section-bg-plates__photo" />
             <div className="section-bg-plates__scrim" />
+            <div className="section-bg-grid" />
           </div>
           <div className="container">
             <div className="section-head reveal">
-              <h2 className="section-title">See where you are and how far you have come.</h2>
-              <p className="section-sub">
-                Every session plots onto a clear progression chart with stars on new personal
-                records and a 12-week consistency calendar.
-              </p>
+              <h2 className="section-title">Progress Tracker</h2>
             </div>
 
             {/* Highlighted Count-Up KPI Strip */}
@@ -570,22 +616,13 @@ export function Landing({
           className={`section section-bg--animal ${animalsInView ? 'is-visible' : ''}`}
         >
           <div className="section-bg-layer" aria-hidden="true">
-            <img
-              src="/images/bg-spottr-progress.webp"
-              alt=""
-              className="section-bg-animal__img"
-              loading="lazy"
-              decoding="async"
-            />
+            <div className="section-bg-photo section-bg-animal__photo" />
             <div className="section-bg-animal__scrim" />
+            <div className="section-bg-grid" />
           </div>
           <div className="container">
             <div className="section-head reveal">
               <h2 className="section-title">Compare your heaviest lift to real animals.</h2>
-              <p className="section-sub">
-                Every exercise gets its own animal based on your heaviest recorded set, showing
-                how many kilograms remain until the next tier.
-              </p>
             </div>
 
             <div className="reveal reveal--d1">
@@ -601,21 +638,13 @@ export function Landing({
           className={`section section--bordered section-bg--lockers ${faqInView ? 'is-visible' : ''}`}
         >
           <div className="section-bg-layer" aria-hidden="true">
-            <img
-              src="/images/bg-spottr-faq.webp"
-              alt=""
-              className="section-bg-lockers__img"
-              loading="lazy"
-              decoding="async"
-            />
+            <div className="section-bg-photo section-bg-lockers__photo" />
             <div className="section-bg-lockers__scrim" />
+            <div className="section-bg-grid" />
           </div>
           <div className="container">
             <div className="section-head reveal">
               <h2 className="section-title">Questions beginners ask</h2>
-              <p className="section-sub">
-                Quick answers on how Spottr works, where your logs live, and what to expect.
-              </p>
             </div>
 
             <div className="faq-list reveal reveal--d1">
@@ -626,7 +655,7 @@ export function Landing({
                       <span>{item.q}</span>
                       <span className="faq-icon" aria-hidden="true" />
                     </summary>
-                    <p className="faq-answer">{item.a}</p>
+                    <p className="faq-answer">{renderWithSpottr(item.a)}</p>
                   </details>
                 ))}
               </div>
@@ -637,7 +666,7 @@ export function Landing({
                       <span>{item.q}</span>
                       <span className="faq-icon" aria-hidden="true" />
                     </summary>
-                    <p className="faq-answer">{item.a}</p>
+                    <p className="faq-answer">{renderWithSpottr(item.a)}</p>
                   </details>
                 ))}
               </div>
@@ -702,8 +731,10 @@ export function Landing({
         <div className="container site-footer__grid">
           <div className="site-footer__brand">
             <div className="brand-link">
-              <SpottrMark size={24} />
-              <span className="brand-wordmark">SPOTTR</span>
+              <SpottrMark size={24} className="brand-mark--neon" />
+              <span className="brand-wordmark">
+                SPO<span className="brand-wordmark__accent">TTR</span>
+              </span>
             </div>
             <p className="site-footer__desc">
               A free workout log for gym beginners. Log lifts quickly, track real progress, and
@@ -745,7 +776,7 @@ export function Landing({
         </div>
 
         <div className="container site-footer__bottom">
-          <span>© {new Date().getFullYear()} Spottr. Free &amp; local-first.</span>
+          <span>© {new Date().getFullYear()} {renderWithSpottr('Spottr')}. Free &amp; local-first.</span>
           <span>No account required.</span>
         </div>
       </footer>

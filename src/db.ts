@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   localDateKey,
   normalizeExerciseName,
+  replaceExerciseIdInList,
   type DayOfWeek,
   type WeightUnit,
 } from './lib';
@@ -200,20 +201,156 @@ export async function saveUserExercise(
   return { exercise, created: true };
 }
 
-export async function removeExerciseFromList(exerciseId: string): Promise<boolean> {
-  const allSetsForExercise = await db.sets.where('exerciseId').equals(exerciseId).toArray();
-  const hasActiveSets = allSetsForExercise.some((s) => !s.deletedAt);
-  if (hasActiveSets) {
-    return false;
+export interface RenameExerciseResult {
+  exercise: Exercise;
+  merged: boolean;
+  previousName: string;
+  updatedProgramNames: string[];
+}
+
+export async function renameUserExercise(
+  exerciseId: string,
+  rawNewName: string
+): Promise<RenameExerciseResult> {
+  const name = normalizeExerciseName(rawNewName);
+  if (!name) {
+    throw new Error('Enter an exercise name.');
+  }
+  if (name.length > 120) {
+    throw new Error('Exercise name must be 120 characters or fewer.');
   }
 
-  const now = Date.now();
-  if (DEFAULT_EXERCISE_IDS.has(exerciseId) || allSetsForExercise.length > 0) {
-    await db.exercises.update(exerciseId, { isCustom: false, updatedAt: now });
-  } else {
-    await db.exercises.delete(exerciseId);
-  }
-  return true;
+  return db.transaction('rw', [db.exercises, db.sets, db.programs], async () => {
+    const source = await db.exercises.get(exerciseId);
+    if (!source) {
+      throw new Error('Exercise not found.');
+    }
+
+    const previousName = source.name;
+    if (previousName === name) {
+      return {
+        exercise: source,
+        merged: false,
+        previousName,
+        updatedProgramNames: [],
+      };
+    }
+
+    const now = Date.now();
+    const allExercises = await db.exercises.toArray();
+    const lower = name.toLowerCase();
+    const existingTarget = allExercises.find(
+      (ex) => ex.id !== source.id && ex.name.toLowerCase() === lower
+    );
+
+    const allPrograms = await db.programs.toArray();
+    const updatedProgramNames: string[] = [];
+
+    if (existingTarget) {
+      // Merge source into existingTarget so no logged sets or program links are lost
+      const setsToMove = await db.sets.where('exerciseId').equals(source.id).toArray();
+      if (setsToMove.length > 0) {
+        await db.sets.bulkPut(
+          setsToMove.map((s) => ({
+            ...s,
+            exerciseId: existingTarget.id,
+            updatedAt: now,
+          }))
+        );
+      }
+
+      for (const prog of allPrograms) {
+        if (prog.exerciseIds.includes(source.id)) {
+          const nextIds = replaceExerciseIdInList(
+            prog.exerciseIds,
+            source.id,
+            existingTarget.id
+          );
+          await db.programs.update(prog.id, {
+            exerciseIds: nextIds,
+            updatedAt: now,
+          });
+          if (!prog.deletedAt) {
+            updatedProgramNames.push(prog.name);
+          }
+        }
+      }
+
+      const updatedTarget: Exercise = {
+        ...existingTarget,
+        name,
+        isCustom: true,
+        updatedAt: now,
+      };
+      await db.exercises.put(updatedTarget);
+
+      if (DEFAULT_EXERCISE_IDS.has(source.id)) {
+        await db.exercises.update(source.id, { isCustom: false, updatedAt: now });
+      } else {
+        await db.exercises.delete(source.id);
+      }
+
+      return {
+        exercise: updatedTarget,
+        merged: true,
+        previousName,
+        updatedProgramNames,
+      };
+    }
+
+    // Rename in place — all programs referencing source.id automatically show the new name
+    const updatedSource: Exercise = {
+      ...source,
+      name,
+      isCustom: true,
+      updatedAt: now,
+    };
+    await db.exercises.put(updatedSource);
+
+    for (const prog of allPrograms) {
+      if (prog.exerciseIds.includes(source.id)) {
+        await db.programs.update(prog.id, { updatedAt: now });
+        if (!prog.deletedAt) {
+          updatedProgramNames.push(prog.name);
+        }
+      }
+    }
+
+    return {
+      exercise: updatedSource,
+      merged: false,
+      previousName,
+      updatedProgramNames,
+    };
+  });
+}
+
+export async function removeExerciseFromList(exerciseId: string): Promise<boolean> {
+  return db.transaction('rw', [db.exercises, db.sets, db.programs], async () => {
+    const allSetsForExercise = await db.sets.where('exerciseId').equals(exerciseId).toArray();
+    const hasActiveSets = allSetsForExercise.some((s) => !s.deletedAt);
+    if (hasActiveSets) {
+      return false;
+    }
+
+    const now = Date.now();
+    const allPrograms = await db.programs.toArray();
+    for (const prog of allPrograms) {
+      if (prog.exerciseIds.includes(exerciseId)) {
+        await db.programs.update(prog.id, {
+          exerciseIds: prog.exerciseIds.filter((id) => id !== exerciseId),
+          updatedAt: now,
+        });
+      }
+    }
+
+    if (DEFAULT_EXERCISE_IDS.has(exerciseId) || allSetsForExercise.length > 0) {
+      await db.exercises.update(exerciseId, { isCustom: false, updatedAt: now });
+    } else {
+      await db.exercises.delete(exerciseId);
+    }
+    return true;
+  });
 }
 
 export interface SaveProgramInput {

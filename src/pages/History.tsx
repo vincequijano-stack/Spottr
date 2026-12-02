@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { Exercise, UserSettings, WorkoutProgram, WorkoutSet } from '../db';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  logWorkoutSet,
+  removeExerciseFromList,
+  renameUserExercise,
+  type Exercise,
+  type UserSettings,
+  type WorkoutProgram,
+  type WorkoutSet,
+} from '../db';
 import {
   formatProgramDays,
   formatWeight,
@@ -10,10 +18,12 @@ import {
   getWeeklyTrainingDays,
   liftProgress,
   localDateKey,
+  toDisplay,
+  validateSetInput,
 } from '../lib';
 import { ConsistencyCalendar } from '../components/ConsistencyCalendar';
 import { ProgressChart } from '../components/ProgressChart';
-import { IconArrowRight, IconStar } from '../components/Icons';
+import { IconArrowRight, IconCheck, IconClose, IconEdit, IconStar, IconTrash } from '../components/Icons';
 
 interface HistoryPageProps {
   exercises: Exercise[];
@@ -36,6 +46,14 @@ export function HistoryPage({
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>('');
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [metric, setMetric] = useState<'weight' | 'e1rm'>('weight');
+  const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<string>('');
+  const [editWeightDraft, setEditWeightDraft] = useState<string>('');
+  const [initialWeightDraft, setInitialWeightDraft] = useState<string>('');
+  const [editRepsDraft, setEditRepsDraft] = useState<string>('8');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  const [exerciseStatusMsg, setExerciseStatusMsg] = useState<string | null>(null);
 
   const unit = settings.unit;
 
@@ -128,6 +146,166 @@ export function HistoryPage({
     setSelectedDateKey((prev) => (prev === dateKey ? null : dateKey));
   };
 
+  // Map each exercise ID to the names of programs that include it
+  const programsByExerciseId = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const prog of programs) {
+      for (const exId of prog.exerciseIds) {
+        const list = map.get(exId);
+        if (list) {
+          list.push(prog.name);
+        } else {
+          map.set(exId, [prog.name]);
+        }
+      }
+    }
+    return map;
+  }, [programs]);
+
+  const todayKey = localDateKey(Date.now());
+  const todayDay = getTodayDayOfWeek();
+
+  // Latest set per exercise (for showing latest work in Your Programs & edit defaults)
+  const latestSetByExercise = useMemo(() => {
+    const map = new Map<string, WorkoutSet>();
+    for (const s of sets) {
+      map.set(s.exerciseId, s);
+    }
+    return map;
+  }, [sets]);
+
+  const todaySetsByExercise = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of sets) {
+      if (localDateKey(s.createdAt) === todayKey) {
+        map.set(s.exerciseId, (map.get(s.exerciseId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [sets, todayKey]);
+
+  const startEditingExercise = (ex: Exercise) => {
+    const lastSet = latestSetByExercise.get(ex.id);
+    const weightStr = lastSet ? String(toDisplay(lastSet.weightKg, unit)) : '';
+    const repsStr = lastSet ? String(lastSet.reps) : '8';
+    setEditingExerciseId(ex.id);
+    setEditDraft(ex.name);
+    setEditWeightDraft(weightStr);
+    setInitialWeightDraft(weightStr);
+    setEditRepsDraft(repsStr);
+    setEditError(null);
+    setExerciseStatusMsg(null);
+  };
+
+  const cancelEditingExercise = () => {
+    setEditingExerciseId(null);
+    setEditDraft('');
+    setEditWeightDraft('');
+    setInitialWeightDraft('');
+    setEditRepsDraft('8');
+    setEditError(null);
+  };
+
+  const handleSaveExerciseEdit = async (
+    e: FormEvent,
+    exercise: Exercise,
+    firstSetWeightKg: number | null
+  ) => {
+    e.preventDefault();
+    setEditError(null);
+
+    const trimmedWeight = editWeightDraft.trim();
+    const shouldLogNewWeight =
+      trimmedWeight.length > 0 && trimmedWeight !== initialWeightDraft;
+
+    let validatedSet: { weightKg: number; reps: number } | null = null;
+    if (shouldLogNewWeight) {
+      const check = validateSetInput(trimmedWeight, editRepsDraft, unit);
+      if (!check.ok || check.weightKg === undefined || check.reps === undefined) {
+        setEditError(check.error ?? 'Enter a valid weight and reps.');
+        return;
+      }
+      validatedSet = { weightKg: check.weightKg, reps: check.reps };
+    }
+
+    setSavingEdit(true);
+    try {
+      const result = await renameUserExercise(exercise.id, editDraft);
+      const targetId = result.exercise.id;
+      const nameChanged = result.previousName !== result.exercise.name;
+
+      if (selectedExerciseId === exercise.id && targetId !== exercise.id) {
+        setSelectedExerciseId(targetId);
+      }
+
+      if (validatedSet) {
+        await logWorkoutSet(targetId, validatedSet.weightKg, validatedSet.reps);
+      }
+
+      cancelEditingExercise();
+
+      if (!nameChanged && !validatedSet) {
+        return;
+      }
+
+      const parts: string[] = [];
+      if (nameChanged) {
+        const progNote =
+          result.updatedProgramNames.length > 0
+            ? ` (updated in ${result.updatedProgramNames.join(', ')})`
+            : '';
+        if (result.merged) {
+          parts.push(
+            `Merged "${result.previousName}" into "${result.exercise.name}"`
+          );
+        } else {
+          parts.push(
+            `Renamed "${result.previousName}" to "${result.exercise.name}"${progNote}`
+          );
+        }
+      }
+
+      if (validatedSet) {
+        const loggedLabel = `${formatWeight(validatedSet.weightKg, unit)} × ${validatedSet.reps}`;
+        if (firstSetWeightKg !== null) {
+          parts.push(
+            `Logged ${loggedLabel} for "${result.exercise.name}" — first weight (${formatWeight(
+              firstSetWeightKg,
+              unit
+            )}) kept to track progress`
+          );
+        } else {
+          parts.push(`Logged ${loggedLabel} for "${result.exercise.name}"`);
+        }
+      }
+
+      setExerciseStatusMsg(`${parts.join('. ')}.`);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Could not update exercise.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleRemoveUnusedExercise = async (ex: Exercise) => {
+    setEditError(null);
+    try {
+      const removed = await removeExerciseFromList(ex.id);
+      if (removed) {
+        if (editingExerciseId === ex.id) {
+          cancelEditingExercise();
+        }
+        setExerciseStatusMsg(`Removed "${ex.name}" from My Exercises.`);
+      } else {
+        setExerciseStatusMsg(
+          `"${ex.name}" has logged sets and is kept so your history stays safe.`
+        );
+      }
+    } catch {
+      setExerciseStatusMsg('Could not remove that exercise.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="page-loading" role="status" aria-live="polite">
@@ -135,9 +313,6 @@ export function HistoryPage({
       </div>
     );
   }
-
-  const todayKey = localDateKey(Date.now());
-  const todayDay = getTodayDayOfWeek();
 
   // Helper to match a daily record's exercises against user's programs with completion counts
   const getMatchingPrograms = (dayExerciseIds: string[]) => {
@@ -161,25 +336,6 @@ export function HistoryPage({
       hour: 'numeric',
       minute: '2-digit',
     });
-
-  // Latest set per exercise (for showing latest work in Your Programs)
-  const latestSetByExercise = useMemo(() => {
-    const map = new Map<string, WorkoutSet>();
-    for (const s of sets) {
-      map.set(s.exerciseId, s);
-    }
-    return map;
-  }, [sets]);
-
-  const todaySetsByExercise = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const s of sets) {
-      if (localDateKey(s.createdAt) === todayKey) {
-        map.set(s.exerciseId, (map.get(s.exerciseId) ?? 0) + 1);
-      }
-    }
-    return map;
-  }, [sets, todayKey]);
 
   return (
     <div className="tracker-page">
@@ -292,7 +448,340 @@ export function HistoryPage({
             </div>
           </section>
 
-          {/* Daily Workout Records Feed (Hero view of completed workouts) */}
+          {/* Workout Programs Schedule Card */}
+          {programs.length > 0 && (
+            <section className="card" aria-label="Your workout programs">
+              <div className="card__head card__head--wrap">
+                <div>
+                  <h2 className="card__title">Your Programs</h2>
+                  <p className="card__sub">
+                    Your scheduled training splits, connected exercises, and latest logged numbers.
+                    Tap any exercise to inspect its progression chart.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => onNavigate('log')}
+                >
+                  Manage Programs <IconArrowRight size={15} />
+                </button>
+              </div>
+
+              <div className="history-programs-grid">
+                {programs.map((prog) => {
+                  const isTodayProg = prog.days.includes(todayDay);
+                  const progExercises = prog.exerciseIds
+                    .map((id) => exerciseMap.get(id))
+                    .filter((ex): ex is Exercise => Boolean(ex));
+                  const doneTodayCount = progExercises.filter(
+                    (ex) => (todaySetsByExercise.get(ex.id) ?? 0) > 0
+                  ).length;
+                  return (
+                    <article key={prog.id} className="history-program-card">
+                      <div className="history-program-card__head">
+                        <div>
+                          <h3 className="history-program-card__name">{prog.name}</h3>
+                          <span className="history-program-card__days">
+                            {formatProgramDays(prog.days)}
+                            {doneTodayCount > 0 &&
+                              ` · ${doneTodayCount}/${progExercises.length} done today`}
+                          </span>
+                        </div>
+                        {isTodayProg && <span className="tag tag--accent">Today</span>}
+                      </div>
+
+                      <ul className="history-program-card__list">
+                        {progExercises.map((ex) => {
+                          const exProg = liftProgress(sets, ex.id);
+                          const lastSet = latestSetByExercise.get(ex.id);
+                          const todayCount = todaySetsByExercise.get(ex.id) ?? 0;
+                          return (
+                            <li key={ex.id}>
+                              <button
+                                type="button"
+                                className="history-program-ex-row"
+                                onClick={() => inspectExercise(ex.id)}
+                              >
+                                <div className="history-program-ex-row__left">
+                                  <strong>{ex.name}</strong>
+                                  <span>
+                                    {lastSet
+                                      ? `Last: ${formatWeight(lastSet.weightKg, unit)} × ${lastSet.reps}`
+                                      : 'Not logged yet'}
+                                    {todayCount > 0 && ` · ${todayCount} today`}
+                                  </span>
+                                </div>
+                                <span className="history-program-ex-row__best">
+                                  {exProg.currentBestKg !== null
+                                    ? `Best ${formatWeight(exProg.currentBestKg, unit)}`
+                                    : '—'}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* My Exercises Schedule / Overview */}
+          <section className="card" aria-label="Your listed exercises">
+            <div className="card__head card__head--wrap">
+              <div>
+                <h2 className="card__title">My Exercises</h2>
+                <p className="card__sub">
+                  Exercises you wrote down or logged in Workout Log. Tap any lift to inspect its
+                  progression chart, or edit its name and weight (your first logged weight stays
+                  saved to track progress).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => onNavigate('log')}
+              >
+                Add / Log Exercise <IconArrowRight size={15} />
+              </button>
+            </div>
+
+            {exerciseStatusMsg && (
+              <div className="my-exercise-status" role="status" aria-live="polite">
+                <span>{exerciseStatusMsg}</span>
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--subtle"
+                  onClick={() => setExerciseStatusMsg(null)}
+                  aria-label="Dismiss message"
+                >
+                  <IconClose size={15} />
+                </button>
+              </div>
+            )}
+
+            {myExerciseSummaries.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-state__title">Your exercise list is empty</p>
+                <p className="empty-state__desc">
+                  Head to Workout Log, write down your exercises or lifting schedule, and they will
+                  appear here automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="my-exercise-grid">
+                {myExerciseSummaries.map(({ exercise, progress: exProg }) => {
+                  const isEditing = editingExerciseId === exercise.id;
+                  const linkedPrograms = programsByExerciseId.get(exercise.id) ?? [];
+
+                  if (isEditing) {
+                    return (
+                      <form
+                        key={exercise.id}
+                        className="my-exercise-tile my-exercise-tile--editing"
+                        onSubmit={(e) =>
+                          void handleSaveExerciseEdit(e, exercise, exProg.firstSetWeightKg)
+                        }
+                      >
+                        <div className="my-exercise-tile__field">
+                          <label htmlFor={`edit-ex-${exercise.id}`} className="my-exercise-tile__label">
+                            Exercise name
+                          </label>
+                          <input
+                            id={`edit-ex-${exercise.id}`}
+                            type="text"
+                            className="input my-exercise-tile__input"
+                            value={editDraft}
+                            onChange={(e) => {
+                              setEditDraft(e.target.value);
+                              if (editError) setEditError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                cancelEditingExercise();
+                              }
+                            }}
+                            maxLength={120}
+                            autoFocus
+                            disabled={savingEdit}
+                            placeholder="Exercise name"
+                          />
+                        </div>
+
+                        <div className="my-exercise-tile__weight-row">
+                          <div className="my-exercise-tile__field">
+                            <label
+                              htmlFor={`edit-weight-${exercise.id}`}
+                              className="my-exercise-tile__label"
+                            >
+                              New weight ({unit})
+                            </label>
+                            <input
+                              id={`edit-weight-${exercise.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              className="input my-exercise-tile__input"
+                              value={editWeightDraft}
+                              onChange={(e) => {
+                                setEditWeightDraft(e.target.value);
+                                if (editError) setEditError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelEditingExercise();
+                                }
+                              }}
+                              disabled={savingEdit}
+                              placeholder={unit === 'kg' ? 'e.g. 40' : 'e.g. 80'}
+                            />
+                          </div>
+                          <div className="my-exercise-tile__field my-exercise-tile__field--reps">
+                            <label
+                              htmlFor={`edit-reps-${exercise.id}`}
+                              className="my-exercise-tile__label"
+                            >
+                              Reps
+                            </label>
+                            <input
+                              id={`edit-reps-${exercise.id}`}
+                              type="text"
+                              inputMode="numeric"
+                              className="input my-exercise-tile__input"
+                              value={editRepsDraft}
+                              onChange={(e) => {
+                                setEditRepsDraft(e.target.value);
+                                if (editError) setEditError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelEditingExercise();
+                                }
+                              }}
+                              disabled={savingEdit}
+                              placeholder="8"
+                            />
+                          </div>
+                        </div>
+
+                        {exProg.firstSetWeightKg !== null && (
+                          <span className="my-exercise-tile__sync-hint">
+                            First logged: {formatWeight(exProg.firstSetWeightKg, unit)} (kept saved
+                            to track progress)
+                          </span>
+                        )}
+                        {linkedPrograms.length > 0 && (
+                          <span className="my-exercise-tile__sync-hint">
+                            Also updates in {linkedPrograms.join(', ')}
+                          </span>
+                        )}
+                        {editError && (
+                          <p className="my-exercise-tile__error" role="alert">
+                            {editError}
+                          </p>
+                        )}
+                        <div className="my-exercise-tile__edit-actions">
+                          <button
+                            type="submit"
+                            className="btn btn--primary btn--sm"
+                            disabled={savingEdit}
+                          >
+                            <IconCheck size={14} /> {savingEdit ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            onClick={cancelEditingExercise}
+                            disabled={savingEdit}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    );
+                  }
+
+                  const displayPct =
+                    exProg.changePct !== null && exProg.changePct > 0
+                      ? exProg.changePct
+                      : exProg.changeFromFirstSetPct;
+                  const showStartToCurrent =
+                    exProg.firstSetWeightKg !== null &&
+                    exProg.currentBestKg !== null &&
+                    exProg.currentBestKg !== exProg.firstSetWeightKg;
+
+                  return (
+                    <article key={exercise.id} className="my-exercise-tile">
+                      <button
+                        type="button"
+                        className="my-exercise-tile__main"
+                        onClick={() => inspectExercise(exercise.id)}
+                      >
+                        <div className="my-exercise-tile__top">
+                          <strong className="my-exercise-tile__name">{exercise.name}</strong>
+                          <span className="my-exercise-tile__best">
+                            {exProg.currentBestKg !== null
+                              ? formatWeight(exProg.currentBestKg, unit)
+                              : 'No sets yet'}
+                          </span>
+                        </div>
+                        {showStartToCurrent &&
+                          exProg.firstSetWeightKg !== null &&
+                          exProg.currentBestKg !== null && (
+                            <span className="my-exercise-tile__progress">
+                              Start: {formatWeight(exProg.firstSetWeightKg, unit)} →{' '}
+                              {formatWeight(exProg.currentBestKg, unit)}
+                            </span>
+                          )}
+                      </button>
+
+                      <div className="my-exercise-tile__meta">
+                        <div className="my-exercise-tile__stats">
+                          <span>
+                            {exProg.totalSessions}{' '}
+                            {exProg.totalSessions === 1 ? 'day' : 'days'} · {exProg.totalSets}{' '}
+                            {exProg.totalSets === 1 ? 'set' : 'sets'}
+                          </span>
+                          {displayPct !== null && displayPct > 0 && (
+                            <span className="tag tag--accent">+{displayPct}%</span>
+                          )}
+                        </div>
+                        <div className="my-exercise-tile__actions">
+                          <button
+                            type="button"
+                            className="my-exercise-tile__action-btn"
+                            onClick={() => startEditingExercise(exercise)}
+                            aria-label={`Edit ${exercise.name} name or weight`}
+                            title="Edit exercise name or log new weight"
+                          >
+                            <IconEdit size={15} />
+                          </button>
+                          {exProg.totalSets === 0 && (
+                            <button
+                              type="button"
+                              className="my-exercise-tile__action-btn"
+                              onClick={() => void handleRemoveUnusedExercise(exercise)}
+                              aria-label={`Remove ${exercise.name}`}
+                              title="Remove unused exercise"
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Daily Workout Records Feed */}
           <section className="card" aria-label="Daily workout records">
             <div className="card__head card__head--wrap">
               <div>
@@ -444,147 +933,6 @@ export function HistoryPage({
                     </article>
                   );
                 })}
-              </div>
-            )}
-          </section>
-
-          {/* Workout Programs Schedule Card */}
-          {programs.length > 0 && (
-            <section className="card" aria-label="Your workout programs">
-              <div className="card__head card__head--wrap">
-                <div>
-                  <h2 className="card__title">Your Programs</h2>
-                  <p className="card__sub">
-                    Your scheduled training splits, connected exercises, and latest logged numbers.
-                    Tap any exercise to inspect its progression chart.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => onNavigate('log')}
-                >
-                  Manage Programs <IconArrowRight size={15} />
-                </button>
-              </div>
-
-              <div className="history-programs-grid">
-                {programs.map((prog) => {
-                  const isTodayProg = prog.days.includes(todayDay);
-                  const progExercises = prog.exerciseIds
-                    .map((id) => exerciseMap.get(id))
-                    .filter((ex): ex is Exercise => Boolean(ex));
-                  const doneTodayCount = progExercises.filter(
-                    (ex) => (todaySetsByExercise.get(ex.id) ?? 0) > 0
-                  ).length;
-                  return (
-                    <article key={prog.id} className="history-program-card">
-                      <div className="history-program-card__head">
-                        <div>
-                          <h3 className="history-program-card__name">{prog.name}</h3>
-                          <span className="history-program-card__days">
-                            {formatProgramDays(prog.days)}
-                            {doneTodayCount > 0 &&
-                              ` · ${doneTodayCount}/${progExercises.length} done today`}
-                          </span>
-                        </div>
-                        {isTodayProg && <span className="tag tag--accent">Today</span>}
-                      </div>
-
-                      <ul className="history-program-card__list">
-                        {progExercises.map((ex) => {
-                          const exProg = liftProgress(sets, ex.id);
-                          const lastSet = latestSetByExercise.get(ex.id);
-                          const todayCount = todaySetsByExercise.get(ex.id) ?? 0;
-                          return (
-                            <li key={ex.id}>
-                              <button
-                                type="button"
-                                className="history-program-ex-row"
-                                onClick={() => inspectExercise(ex.id)}
-                              >
-                                <div className="history-program-ex-row__left">
-                                  <strong>{ex.name}</strong>
-                                  <span>
-                                    {lastSet
-                                      ? `Last: ${formatWeight(lastSet.weightKg, unit)} × ${lastSet.reps}`
-                                      : 'Not logged yet'}
-                                    {todayCount > 0 && ` · ${todayCount} today`}
-                                  </span>
-                                </div>
-                                <span className="history-program-ex-row__best">
-                                  {exProg.currentBestKg !== null
-                                    ? `Best ${formatWeight(exProg.currentBestKg, unit)}`
-                                    : '—'}
-                                </span>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* My Exercises Schedule / Overview */}
-          <section className="card" aria-label="Your listed exercises">
-            <div className="card__head card__head--wrap">
-              <div>
-                <h2 className="card__title">My Exercises</h2>
-                <p className="card__sub">
-                  Exercises you wrote down or logged in Workout Log. Tap any lift to inspect its
-                  progression chart.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => onNavigate('log')}
-              >
-                Add / Log Exercise <IconArrowRight size={15} />
-              </button>
-            </div>
-
-            {myExerciseSummaries.length === 0 ? (
-              <div className="empty-state">
-                <p className="empty-state__title">Your exercise list is empty</p>
-                <p className="empty-state__desc">
-                  Head to Workout Log, write down your exercises or lifting schedule, and they will
-                  appear here automatically.
-                </p>
-              </div>
-            ) : (
-              <div className="my-exercise-grid">
-                {myExerciseSummaries.map(({ exercise, progress: exProg }) => (
-                  <button
-                    key={exercise.id}
-                    type="button"
-                    className="my-exercise-tile"
-                    onClick={() => inspectExercise(exercise.id)}
-                  >
-                    <div className="my-exercise-tile__top">
-                      <strong className="my-exercise-tile__name">{exercise.name}</strong>
-                      <span className="my-exercise-tile__best">
-                        {exProg.currentBestKg !== null
-                          ? formatWeight(exProg.currentBestKg, unit)
-                          : 'No sets yet'}
-                      </span>
-                    </div>
-                    <div className="my-exercise-tile__meta">
-                      <span>
-                        {exProg.totalSessions}{' '}
-                        {exProg.totalSessions === 1 ? 'day' : 'days'} · {exProg.totalSets}{' '}
-                        {exProg.totalSets === 1 ? 'set' : 'sets'}
-                      </span>
-                      {exProg.changePct !== null && exProg.changePct > 0 && (
-                        <span className="tag tag--accent">+{exProg.changePct}%</span>
-                      )}
-                    </div>
-                  </button>
-                ))}
               </div>
             )}
           </section>

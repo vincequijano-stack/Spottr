@@ -225,3 +225,20 @@ export function IconPlus(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function IconEdit(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
+    </BaseIcon>
+  );
+}
+
+export function IconPlay(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <polygon points="7 4 19 12 7 20 7 4" />
+    </BaseIcon>
+  );
+}

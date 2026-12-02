@@ -107,8 +107,10 @@ export function App({ storageError }: AppProps) {
             onClick={() => navigate('landing')}
             title="Back to Spottr home page"
           >
-            <SpottrMark size={28} />
-            <span className="brand-wordmark">SPOTTR</span>
+            <SpottrMark size={28} className="brand-mark--neon" />
+            <span className="brand-wordmark">
+              SPO<span className="brand-wordmark__accent">TTR</span>
+            </span>
           </button>
         </div>
 
@@ -171,8 +173,10 @@ export function App({ storageError }: AppProps) {
               onClick={() => navigate('landing')}
               aria-label="Spottr home page"
             >
-              <SpottrMark size={26} />
-              <span className="brand-wordmark">SPOTTR</span>
+              <SpottrMark size={26} className="brand-mark--neon" />
+              <span className="brand-wordmark">
+                SPO<span className="brand-wordmark__accent">TTR</span>
+              </span>
             </button>
             <span className="topbar__crumb">{currentNav.label}</span>
           </div>

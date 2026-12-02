@@ -301,12 +301,14 @@ export interface LiftProgressSummary {
   exerciseId: string;
   totalSets: number;
   totalSessions: number;
+  firstSetWeightKg: number | null;
   firstSessionBestKg: number | null;
   currentBestKg: number | null;
   bestE1rmKg: number | null;
   heaviestSet: WorkoutSetLike | null;
   changeKg: number;
   changePct: number | null;
+  changeFromFirstSetPct: number | null;
   sessions: SessionPoint[];
 }
 
@@ -323,12 +325,14 @@ export function liftProgress(
       exerciseId,
       totalSets: 0,
       totalSessions: 0,
+      firstSetWeightKg: null,
       firstSessionBestKg: null,
       currentBestKg: null,
       bestE1rmKg: null,
       heaviestSet: null,
       changeKg: 0,
       changePct: null,
+      changeFromFirstSetPct: null,
       sessions: [],
     };
   }
@@ -386,22 +390,27 @@ export function liftProgress(
     };
   });
 
+  const firstSetWeightKg = filtered[0].weightKg;
   const firstSessionBestKg = sessions[0].bestWeightKg;
   const currentBestKg = heaviestSet.weightKg;
   const changeKg = round1(currentBestKg - firstSessionBestKg);
   const changePct =
     firstSessionBestKg > 0 ? Math.round(((currentBestKg - firstSessionBestKg) / firstSessionBestKg) * 100) : null;
+  const changeFromFirstSetPct =
+    firstSetWeightKg > 0 ? Math.round(((currentBestKg - firstSetWeightKg) / firstSetWeightKg) * 100) : null;
 
   return {
     exerciseId,
     totalSets: filtered.length,
     totalSessions: sessions.length,
+    firstSetWeightKg,
     firstSessionBestKg,
     currentBestKg,
     bestE1rmKg,
     heaviestSet,
     changeKg,
     changePct,
+    changeFromFirstSetPct,
     sessions,
   };
 }
@@ -708,4 +717,25 @@ export function analyzeStrengthProfile(
     strongestLift: lifts[0] ?? null,
     lifts,
   };
+}
+
+/**
+ * Replaces an exercise ID inside a program's exerciseIds array while preserving
+ * order and deduplicating if the target ID is already present.
+ */
+export function replaceExerciseIdInList(
+  exerciseIds: readonly string[],
+  fromId: string,
+  toId: string
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const id of exerciseIds) {
+    const nextId = id === fromId ? toId : id;
+    if (!seen.has(nextId)) {
+      seen.add(nextId);
+      result.push(nextId);
+    }
+  }
+  return result;
 }

@@ -18,6 +18,7 @@ import {
   liftProgress,
   localDateKey,
   normalizeExerciseName,
+  replaceExerciseIdInList,
   shouldShowBackupReminder,
   startOfWeekMonday,
   tierStatus,
@@ -379,5 +380,37 @@ describe('Strength profile analysis from history', () => {
     expect(profile.strongestLift?.heaviestKg).toBe(120);
     expect(profile.lifts[1].exerciseId).toBe('ex-bench');
     expect(profile.lifts[1].changePct).toBe(20);
+  });
+});
+
+describe('replaceExerciseIdInList', () => {
+  it('replaces a matching exercise ID in place', () => {
+    expect(replaceExerciseIdInList(['a', 'b', 'c'], 'b', 'd')).toEqual(['a', 'd', 'c']);
+  });
+
+  it('deduplicates when target ID is already present in the program', () => {
+    expect(replaceExerciseIdInList(['a', 'b', 'c'], 'b', 'a')).toEqual(['a', 'c']);
+    expect(replaceExerciseIdInList(['a', 'b', 'c'], 'a', 'c')).toEqual(['c', 'b']);
+  });
+
+  it('leaves unrelated lists unchanged', () => {
+    expect(replaceExerciseIdInList(['a', 'b'], 'x', 'y')).toEqual(['a', 'b']);
+  });
+});
+
+describe('liftProgress first logged set preservation', () => {
+  it('tracks firstSetWeightKg and changeFromFirstSetPct even within the same day', () => {
+    const day1First = new Date(2026, 11, 2, 10, 0, 0).getTime();
+    const day1Second = new Date(2026, 11, 2, 10, 15, 0).getTime();
+    const sets: WorkoutSetLike[] = [
+      makeSet({ id: 's1', weightKg: 50, reps: 8, createdAt: day1First }),
+      makeSet({ id: 's2', weightKg: 60, reps: 8, createdAt: day1Second }),
+    ];
+
+    const summary = liftProgress(sets, 'ex-bench-press');
+    expect(summary.firstSetWeightKg).toBe(50);
+    expect(summary.currentBestKg).toBe(60);
+    expect(summary.changeFromFirstSetPct).toBe(20);
+    expect(summary.totalSets).toBe(2);
   });
 });
