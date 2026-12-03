@@ -4973,6 +4973,27 @@ a {
   gap: 16px;
 }
 
+.inputs-row--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inputs-row--three .stepper-input {
+  grid-template-columns: 44px minmax(44px, 1fr) 44px;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .inputs-row--three {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .inputs-row--three .stepper-input {
+    grid-template-columns: 46px minmax(0, 1fr) 46px;
+    gap: 8px;
+  }
+}
+
 .prev-set-bar {
   padding: 14px 16px;
   border-radius: var(--radius-md);
@@ -7415,5 +7436,645 @@ a {
 @media (max-height: 620px) {
   .hero-scroll-btn {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Pre-entry Weekly Schedule Setup & Rest Day Indicators
+   Ultra-Minimal Typographic Flow (Containerless)
+   ========================================================================== */
+
+.schedule-gate {
+  min-height: 100vh;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(14, 15, 14, 0.84) 0%,
+      rgba(14, 15, 14, 0.9) 55%,
+      rgba(14, 15, 14, 0.95) 100%
+    ),
+    url('/images/bg-spottr-hero.webp') center / cover no-repeat fixed;
+}
+
+.schedule-gate__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px clamp(16px, 4vw, 48px);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.schedule-gate__main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(28px, 5vw, 56px) clamp(16px, 4vw, 48px) 64px;
+}
+
+.schedule-gate__card {
+  width: 100%;
+  max-width: 760px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.schedule-gate__intro {
+  margin-bottom: 28px;
+}
+
+.schedule-gate__eyebrow {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 10px;
+}
+
+.schedule-gate__title {
+  font-family: var(--font-hero-display);
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  margin-bottom: 12px;
+}
+
+.schedule-gate__sub {
+  color: var(--text-secondary);
+  font-size: 0.98rem;
+  line-height: 1.55;
+  max-width: 58ch;
+}
+
+.schedule-gate__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.schedule-step {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.schedule-step__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.schedule-step__badge {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 5px 0 0;
+}
+
+.schedule-step__title {
+  font-family: var(--font-hero-display);
+  font-size: clamp(1.35rem, 3vw, 1.7rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.015em;
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.schedule-step__desc {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.schedule-count-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.schedule-count-btn {
+  min-height: 60px;
+  padding: 8px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.schedule-count-btn:hover {
+  border-color: var(--text);
+}
+
+.schedule-count-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.schedule-count-btn__num {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.schedule-count-btn__unit {
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.schedule-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.schedule-days-grid--compact {
+  margin-top: 10px;
+}
+
+.schedule-day-btn {
+  min-height: 70px;
+  padding: 10px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.schedule-day-btn--compact {
+  min-height: 58px;
+  padding: 8px 4px;
+  gap: 4px;
+}
+
+.schedule-day-btn:hover {
+  border-color: var(--text-secondary);
+  color: var(--text);
+}
+
+.schedule-day-btn.is-workout {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.schedule-day-btn__name {
+  font-family: var(--font-hero-display);
+  font-size: 1.12rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.schedule-day-btn__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.schedule-day-btn.is-workout .schedule-day-btn__status {
+  color: var(--accent-ink);
+}
+
+.schedule-day-btn.is-rest .schedule-day-btn__status {
+  color: var(--text-secondary);
+}
+
+.schedule-hint {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 4px 0 4px 12px;
+}
+
+.schedule-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 0 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.schedule-summary--compact {
+  margin-top: 12px;
+  width: 100%;
+}
+
+.schedule-summary__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.schedule-summary__label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.schedule-summary__value {
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.schedule-summary__value--workout {
+  color: var(--accent);
+}
+
+.schedule-summary__value--rest {
+  color: var(--text);
+}
+
+.schedule-gate__actions {
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.schedule-gate__footnote {
+  text-align: left;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.settings-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* ==========================================================================
+   Ultra-Minimal Typographic Flow — Containerless Tracker Workspace
+   ========================================================================== */
+
+.workspace-main {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(14, 15, 14, 0.84) 0%,
+      rgba(14, 15, 14, 0.9) 55%,
+      rgba(14, 15, 14, 0.95) 100%
+    ),
+    url('/images/bg-spottr-hero.webp') center / cover no-repeat fixed;
+}
+
+.topbar {
+  background: rgba(14, 15, 14, 0.82);
+  backdrop-filter: blur(8px);
+}
+
+.workspace-content {
+  max-width: 1260px;
+  padding: 32px clamp(20px, 4vw, 48px) 64px;
+}
+
+.tracker-page {
+  gap: 28px;
+}
+
+.page-header {
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.page-title {
+  font-family: var(--font-hero-display);
+  font-size: clamp(2.2rem, 4.4vw, 3.1rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+
+.tracker-page .card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.tracker-page .card__title {
+  font-family: var(--font-hero-display);
+  font-size: 1.48rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
+  margin-bottom: 6px;
+}
+
+.weekly-goal-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  min-width: 268px;
+}
+
+.program-panel {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.program-empty {
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0;
+  padding: 4px 0 4px 16px;
+}
+
+.program-editor {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 20px 0 0;
+}
+
+.program-active-bar {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 0 0;
+}
+
+.log-layout {
+  gap: 36px;
+}
+
+.card--recent {
+  border-left: 1px solid var(--border);
+  padding-left: 36px;
+}
+
+.prev-set-bar {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 12px 0;
+}
+
+.empty-state {
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0;
+  padding: 6px 0 6px 16px;
+}
+
+.set-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 12px 0;
+}
+
+.set-row:last-child {
+  border-bottom: none;
+}
+
+.workout-complete-bar {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--accent-border);
+  border-radius: 0;
+  padding: 16px 0 0;
+}
+
+.tracker-page .input,
+.tracker-page .stepper-btn {
+  background: rgba(14, 15, 14, 0.52);
+}
+
+.tracker-page .input:focus {
+  background: rgba(14, 15, 14, 0.78);
+}
+
+.tracker-page .chip,
+.tracker-page .program-card-btn,
+.tracker-page .goal-pill,
+.tracker-page .day-pill {
+  background: transparent;
+}
+
+.tracker-page .chip.is-active,
+.tracker-page .program-card-btn.is-active,
+.tracker-page .goal-pill.is-active,
+.tracker-page .day-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tracker-page .program-card-btn.is-active .program-card-btn__meta {
+  color: rgba(14, 15, 14, 0.78);
+}
+
+.tracker-page .banner {
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 8px 0 8px 16px;
+}
+
+.tracker-page .banner--error {
+  border-left-color: var(--danger-text);
+}
+
+.settings-grid {
+  gap: 36px;
+}
+
+.settings-grid .card + .card {
+  border-left: 1px solid var(--border);
+  padding-left: 36px;
+}
+
+@media (max-width: 960px) {
+  .card--recent,
+  .settings-grid .card + .card {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+  }
+}
+
+/* Workout Log: Today schedule badge & Weekly Goal scheduled/rest states */
+.today-schedule-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.today-schedule-pill--workout {
+  background: transparent;
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+
+.today-schedule-pill--rest {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.week-dot {
+  background: transparent;
+}
+
+.week-dot.is-scheduled {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.week-dot.is-rest {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--text-secondary);
+  opacity: 0.72;
+}
+
+.week-dot.is-today.is-rest {
+  border-style: solid;
+  border-color: var(--text-secondary);
+  opacity: 1;
+}
+
+.week-dots-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.week-dots-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.week-dots-legend__swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.week-dots-legend__swatch--workout {
+  background: transparent;
+  border: 1px solid var(--accent);
+}
+
+.week-dots-legend__swatch--rest {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+
+.week-dots-legend__swatch--done {
+  background: var(--text);
+  border: 1px solid var(--text);
+}
+
+@media (max-width: 600px) {
+  .schedule-gate__header {
+    padding: 12px 16px;
+  }
+  .schedule-gate__main {
+    padding: 20px 16px 40px;
+    align-items: flex-start;
+  }
+  .schedule-step {
+    padding: 20px 0;
+  }
+  .schedule-step__head {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .schedule-count-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .schedule-days-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .schedule-day-btn {
+    min-height: 54px;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+  .schedule-summary {
+    grid-template-columns: 1fr;
   }
 }

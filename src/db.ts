@@ -47,6 +47,8 @@ export interface UserSettings {
   id: 'singleton';
   unit: WeightUnit;
   weeklyGoal: number;
+  workoutDays?: DayOfWeek[];
+  scheduleConfigured?: boolean;
   lastBackupAt?: number;
 }
 
@@ -85,6 +87,13 @@ class SpottrDB extends Dexie {
       settings: 'id',
       programs: 'id, name, createdAt, updatedAt, deletedAt',
     });
+    this.version(3).stores({
+      exercises: 'id, name, isCustom, createdAt, updatedAt',
+      sessions: 'id, startedAt, updatedAt',
+      sets: 'id, sessionId, exerciseId, createdAt, updatedAt, deletedAt',
+      settings: 'id',
+      programs: 'id, name, createdAt, updatedAt, deletedAt',
+    });
   }
 }
 
@@ -99,6 +108,8 @@ export async function seedDatabase(): Promise<void> {
       id: 'singleton',
       unit: 'kg',
       weeklyGoal: 3,
+      workoutDays: [],
+      scheduleConfigured: false,
     });
   }
 
@@ -137,30 +148,65 @@ export async function logWorkoutSet(
   weightKg: number,
   reps: number
 ): Promise<WorkoutSet> {
+  const [created] = await logWorkoutSets(exerciseId, weightKg, reps, 1);
+  return created;
+}
+
+export async function logWorkoutSets(
+  exerciseId: string,
+  weightKg: number,
+  reps: number,
+  count = 1
+): Promise<WorkoutSet[]> {
+  const safeCount = Math.min(20, Math.max(1, Math.round(count)));
   const now = Date.now();
   const session = await getOrCreateTodaySession(now);
-  const newSet: WorkoutSet = {
-    id: crypto.randomUUID(),
-    sessionId: session.id,
-    exerciseId,
-    weightKg,
-    reps,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await db.sets.add(newSet);
-  await db.sessions.update(session.id, { updatedAt: now });
-  return newSet;
+  const createdSets: WorkoutSet[] = [];
+  for (let i = 0; i < safeCount; i++) {
+    const ts = now + i;
+    createdSets.push({
+      id: crypto.randomUUID(),
+      sessionId: session.id,
+      exerciseId,
+      weightKg,
+      reps,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  }
+  await db.transaction('rw', [db.sets, db.sessions], async () => {
+    await db.sets.bulkAdd(createdSets);
+    await db.sessions.update(session.id, { updatedAt: now + safeCount - 1 });
+  });
+  return createdSets;
 }
 
 export async function softDeleteSet(setId: string): Promise<void> {
+  await softDeleteSets([setId]);
+}
+
+export async function softDeleteSets(setIds: readonly string[]): Promise<void> {
+  if (setIds.length === 0) return;
   const now = Date.now();
-  await db.sets.update(setId, { deletedAt: now, updatedAt: now });
+  await db.transaction('rw', db.sets, async () => {
+    for (const id of setIds) {
+      await db.sets.update(id, { deletedAt: now, updatedAt: now });
+    }
+  });
 }
 
 export async function restoreSet(setId: string): Promise<void> {
+  await restoreSets([setId]);
+}
+
+export async function restoreSets(setIds: readonly string[]): Promise<void> {
+  if (setIds.length === 0) return;
   const now = Date.now();
-  await db.sets.update(setId, { deletedAt: undefined, updatedAt: now });
+  await db.transaction('rw', db.sets, async () => {
+    for (const id of setIds) {
+      await db.sets.update(id, { deletedAt: undefined, updatedAt: now });
+    }
+  });
 }
 
 const DEFAULT_EXERCISE_IDS = new Set(DEFAULT_EXERCISES.map((e) => e.id));
@@ -452,6 +498,8 @@ export async function updateSettings(
     id: 'singleton',
     unit: existing?.unit ?? 'kg',
     weeklyGoal: existing?.weeklyGoal ?? 3,
+    workoutDays: existing?.workoutDays ?? [],
+    scheduleConfigured: existing?.scheduleConfigured ?? false,
     lastBackupAt: existing?.lastBackupAt,
     ...patch,
   });
@@ -504,35 +552,52 @@ const ProgramSchema = z.object({
   deletedAt: z.number().int().nonnegative().optional(),
 });
 
+const SettingsBackupSchema = z.object({
+  unit: z.union([z.literal('kg'), z.literal('lb')]).optional(),
+  weeklyGoal: z.number().int().min(1).max(7).optional(),
+  workoutDays: z.array(DayOfWeekSchema).max(7).optional(),
+  scheduleConfigured: z.boolean().optional(),
+});
+
 export const BackupSchema = z.object({
   app: z.literal('spottr'),
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   exportedAt: z.number().int().nonnegative(),
   exercises: z.array(ExerciseSchema).max(500),
   sessions: z.array(SessionSchema).max(10000),
   sets: z.array(SetSchema).max(100000),
   programs: z.array(ProgramSchema).max(100).optional().default([]),
+  settings: SettingsBackupSchema.optional(),
 });
 
 export type SpottrBackup = z.infer<typeof BackupSchema>;
 
 export async function exportBackup(): Promise<SpottrBackup> {
-  const [exercises, sessions, sets, programs] = await Promise.all([
+  const [exercises, sessions, sets, programs, settings] = await Promise.all([
     db.exercises.toArray(),
     db.sessions.toArray(),
     db.sets.toArray(),
     db.programs.toArray(),
+    db.settings.get('singleton'),
   ]);
   const exportedAt = Date.now();
   await updateSettings({ lastBackupAt: exportedAt });
   return {
     app: 'spottr',
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt,
     exercises,
     sessions,
     sets,
     programs,
+    settings: settings
+      ? {
+          unit: settings.unit,
+          weeklyGoal: settings.weeklyGoal,
+          workoutDays: settings.workoutDays ?? [],
+          scheduleConfigured: settings.scheduleConfigured ?? false,
+        }
+      : undefined,
   };
 }
 
@@ -571,36 +636,56 @@ export async function importBackupJson(rawText: string): Promise<ImportSummary> 
   let setsMerged = 0;
   let programsMerged = 0;
 
-  await db.transaction('rw', [db.exercises, db.sessions, db.sets, db.programs], async () => {
-    for (const ex of data.exercises) {
-      const existing = await db.exercises.get(ex.id);
-      if (!existing || ex.updatedAt > existing.updatedAt) {
-        await db.exercises.put(ex);
-        exercisesMerged++;
+  await db.transaction(
+    'rw',
+    [db.exercises, db.sessions, db.sets, db.programs, db.settings],
+    async () => {
+      for (const ex of data.exercises) {
+        const existing = await db.exercises.get(ex.id);
+        if (!existing || ex.updatedAt > existing.updatedAt) {
+          await db.exercises.put(ex);
+          exercisesMerged++;
+        }
+      }
+      for (const sess of data.sessions) {
+        const existing = await db.sessions.get(sess.id);
+        if (!existing || sess.updatedAt > existing.updatedAt) {
+          await db.sessions.put(sess);
+          sessionsMerged++;
+        }
+      }
+      for (const st of data.sets) {
+        const existing = await db.sets.get(st.id);
+        if (!existing || st.updatedAt > existing.updatedAt) {
+          await db.sets.put(st);
+          setsMerged++;
+        }
+      }
+      for (const prog of data.programs) {
+        const existing = await db.programs.get(prog.id);
+        if (!existing || prog.updatedAt > existing.updatedAt) {
+          await db.programs.put(prog);
+          programsMerged++;
+        }
+      }
+      if (data.settings) {
+        const existingSettings = await db.settings.get('singleton');
+        if (!existingSettings?.scheduleConfigured && data.settings.scheduleConfigured) {
+          const uniqueDays = [...new Set(data.settings.workoutDays ?? [])].sort(
+            (a, b) => a - b
+          ) as DayOfWeek[];
+          await db.settings.put({
+            id: 'singleton',
+            unit: existingSettings?.unit ?? data.settings.unit ?? 'kg',
+            weeklyGoal: data.settings.weeklyGoal ?? (uniqueDays.length || 3),
+            workoutDays: uniqueDays,
+            scheduleConfigured: true,
+            lastBackupAt: existingSettings?.lastBackupAt,
+          });
+        }
       }
     }
-    for (const sess of data.sessions) {
-      const existing = await db.sessions.get(sess.id);
-      if (!existing || sess.updatedAt > existing.updatedAt) {
-        await db.sessions.put(sess);
-        sessionsMerged++;
-      }
-    }
-    for (const st of data.sets) {
-      const existing = await db.sets.get(st.id);
-      if (!existing || st.updatedAt > existing.updatedAt) {
-        await db.sets.put(st);
-        setsMerged++;
-      }
-    }
-    for (const prog of data.programs) {
-      const existing = await db.programs.get(prog.id);
-      if (!existing || prog.updatedAt > existing.updatedAt) {
-        await db.programs.put(prog);
-        programsMerged++;
-      }
-    }
-  });
+  );
 
   return { exercisesMerged, sessionsMerged, setsMerged, programsMerged };
 }

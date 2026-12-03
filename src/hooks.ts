@@ -11,6 +11,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   id: 'singleton',
   unit: 'kg',
   weeklyGoal: 3,
+  workoutDays: [],
+  scheduleConfigured: false,
 };
 
 export function useSettings(): { settings: UserSettings; loading: boolean } {

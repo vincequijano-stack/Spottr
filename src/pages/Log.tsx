@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   addExerciseToProgram,
-  logWorkoutSet,
+  logWorkoutSets,
   removeExerciseFromList,
-  restoreSet,
+  restoreSets,
   saveUserExercise,
   softDeleteSet,
+  softDeleteSets,
   type Exercise,
   type UserSettings,
   type WorkoutProgram,
@@ -21,6 +22,7 @@ import {
   getTodayDayOfWeek,
   getWeeklyTrainingDays,
   isNewPersonalRecord,
+  isScheduledRestDay,
   liftProgress,
   localDateKey,
   normalizeExerciseName,
@@ -52,7 +54,7 @@ interface LogPageProps {
 interface StatusToast {
   message: string;
   isPr?: boolean;
-  undoSetId?: string;
+  undoSetIds?: string[];
   undoAction?: 'delete' | 'restore';
 }
 
@@ -73,6 +75,7 @@ export function LogPage({
 
   const [weightInput, setWeightInput] = useState<string>('');
   const [repsInput, setRepsInput] = useState<string>('8');
+  const [setsInput, setSetsInput] = useState<string>('1');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
@@ -379,16 +382,29 @@ export function LogPage({
     setError(null);
   };
 
-  const handleLog = async (weightRaw: string, repsRaw: string) => {
+  const stepSets = (delta: number) => {
+    const current = Number(setsInput);
+    const base = Number.isFinite(current) ? current : 1;
+    const next = Math.min(20, Math.max(1, Math.round(base + delta)));
+    setSetsInput(String(next));
+    setError(null);
+  };
+
+  const handleLog = async (weightRaw: string, repsRaw: string, setsRaw = '1') => {
     const cleanName = normalizeExerciseName(exerciseInput);
     if (!cleanName) {
       setError('Write or choose an exercise first.');
       return;
     }
 
-    const validation = validateSetInput(weightRaw, repsRaw, unit);
-    if (!validation.ok || validation.weightKg === undefined || validation.reps === undefined) {
-      setError(validation.error ?? 'Check your weight and reps.');
+    const validation = validateSetInput(weightRaw, repsRaw, unit, setsRaw);
+    if (
+      !validation.ok ||
+      validation.weightKg === undefined ||
+      validation.reps === undefined ||
+      validation.sets === undefined
+    ) {
+      setError(validation.error ?? 'Check your weight, reps, and sets.');
       return;
     }
 
@@ -402,14 +418,25 @@ export function LogPage({
       setSuggestionsOpen(false);
 
       const wasPr = isNewPersonalRecord(sets, exercise.id, validation.weightKg);
-      const created = await logWorkoutSet(exercise.id, validation.weightKg, validation.reps);
+      const createdList = await logWorkoutSets(
+        exercise.id,
+        validation.weightKg,
+        validation.reps,
+        validation.sets
+      );
+      const count = createdList.length;
+      const first = createdList[0];
 
       setToast({
         message: wasPr
-          ? `New personal record on ${exercise.name}! ${formatWeight(created.weightKg, unit)} × ${created.reps}`
-          : `Logged ${exercise.name}: ${formatWeight(created.weightKg, unit)} × ${created.reps}`,
+          ? count > 1
+            ? `New personal record on ${exercise.name}! ${count} sets × ${formatWeight(first.weightKg, unit)} × ${first.reps}`
+            : `New personal record on ${exercise.name}! ${formatWeight(first.weightKg, unit)} × ${first.reps}`
+          : count > 1
+            ? `Logged ${count} sets of ${exercise.name}: ${formatWeight(first.weightKg, unit)} × ${first.reps}`
+            : `Logged ${exercise.name}: ${formatWeight(first.weightKg, unit)} × ${first.reps}`,
         isPr: wasPr,
-        undoSetId: created.id,
+        undoSetIds: createdList.map((s) => s.id),
         undoAction: 'delete',
       });
     } catch (err) {
@@ -425,14 +452,15 @@ export function LogPage({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    await handleLog(weightInput, repsInput);
+    await handleLog(weightInput, repsInput, setsInput);
   };
 
   const handleRepeatLast = async () => {
     if (!lastSetForExercise) return;
     await handleLog(
       String(toDisplay(lastSetForExercise.weightKg, unit)),
-      String(lastSetForExercise.reps)
+      String(lastSetForExercise.reps),
+      '1'
     );
   };
 
@@ -442,7 +470,7 @@ export function LogPage({
       const exName = exerciseMap.get(s.exerciseId)?.name ?? 'Set';
       setToast({
         message: `Removed ${exName} (${formatWeight(s.weightKg, unit)} × ${s.reps}).`,
-        undoSetId: s.id,
+        undoSetIds: [s.id],
         undoAction: 'restore',
       });
     } catch {
@@ -451,14 +479,17 @@ export function LogPage({
   };
 
   const handleUndo = async () => {
-    if (!toast?.undoSetId || !toast.undoAction) return;
+    if (!toast?.undoSetIds || toast.undoSetIds.length === 0 || !toast.undoAction) return;
+    const count = toast.undoSetIds.length;
     try {
       if (toast.undoAction === 'delete') {
-        await softDeleteSet(toast.undoSetId);
-        setToast({ message: 'Last logged set undone.' });
+        await softDeleteSets(toast.undoSetIds);
+        setToast({
+          message: count > 1 ? `Last ${count} logged sets undone.` : 'Last logged set undone.',
+        });
       } else {
-        await restoreSet(toast.undoSetId);
-        setToast({ message: 'Set restored.' });
+        await restoreSets(toast.undoSetIds);
+        setToast({ message: count > 1 ? `${count} sets restored.` : 'Set restored.' });
       }
     } catch {
       setError('Could not undo that action.');
@@ -475,6 +506,10 @@ export function LogPage({
 
   const displayExerciseName = activeExercise?.name ?? normalizedInput;
   const weightStep = unit === 'kg' ? 2.5 : 5;
+  const scheduledWorkoutDays = settings.workoutDays ?? [];
+  const hasSchedule = scheduledWorkoutDays.length > 0;
+  const todayDayOfWeek = getTodayDayOfWeek();
+  const isTodayRestDay = hasSchedule && isScheduledRestDay(todayDayOfWeek, scheduledWorkoutDays);
   const isAlreadyInMyList = exactMatchedExercise
     ? myExerciseIds.has(exactMatchedExercise.id)
     : false;
@@ -496,6 +531,18 @@ export function LogPage({
               month: 'long',
               day: 'numeric',
             })}
+            {hasSchedule && (
+              <>
+                {' · '}
+                <span
+                  className={`today-schedule-pill ${
+                    isTodayRestDay ? 'today-schedule-pill--rest' : 'today-schedule-pill--workout'
+                  }`}
+                >
+                  {isTodayRestDay ? 'Rest day' : 'Workout day'}
+                </span>
+              </>
+            )}
             {todaySetsCount > 0 &&
               ` · ${todaySetsCount} ${todaySetsCount === 1 ? 'set' : 'sets'} logged today`}
           </p>
@@ -510,17 +557,47 @@ export function LogPage({
             </strong>
           </div>
           <div className="week-dots-row">
-            {weekly.weekDays.map((day) => (
-              <div
-                key={day.key}
-                className={`week-dot ${day.trained ? 'is-done' : ''} ${day.isToday ? 'is-today' : ''}`}
-                title={`${day.fullLabel}: ${day.trained ? 'Trained' : 'Rest day'}`}
-                aria-label={`${day.fullLabel}: ${day.trained ? 'Trained' : 'Rest day'}`}
-              >
-                <span>{day.shortLabel}</span>
-              </div>
-            ))}
+            {weekly.weekDays.map((day) => {
+              const isScheduledWorkout =
+                hasSchedule && scheduledWorkoutDays.includes(day.dayOfWeek);
+              const isRest = hasSchedule && !isScheduledWorkout;
+              const statusLabel = day.trained
+                ? isScheduledWorkout
+                  ? 'Workout day · Trained'
+                  : 'Rest day · Trained'
+                : isScheduledWorkout
+                  ? 'Scheduled workout day'
+                  : 'Rest day';
+              return (
+                <div
+                  key={day.key}
+                  className={`week-dot ${day.trained ? 'is-done' : ''} ${
+                    !day.trained && isScheduledWorkout ? 'is-scheduled' : ''
+                  } ${!day.trained && isRest ? 'is-rest' : ''} ${day.isToday ? 'is-today' : ''}`}
+                  title={`${day.fullLabel}: ${statusLabel}`}
+                  aria-label={`${day.fullLabel}: ${statusLabel}`}
+                >
+                  <span>{day.shortLabel}</span>
+                </div>
+              );
+            })}
           </div>
+          {hasSchedule && (
+            <div className="week-dots-legend" aria-hidden="true">
+              <span className="week-dots-legend__item">
+                <i className="week-dots-legend__swatch week-dots-legend__swatch--workout" />
+                Workout
+              </span>
+              <span className="week-dots-legend__item">
+                <i className="week-dots-legend__swatch week-dots-legend__swatch--rest" />
+                Rest
+              </span>
+              <span className="week-dots-legend__item">
+                <i className="week-dots-legend__swatch week-dots-legend__swatch--done" />
+                Done
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -583,7 +660,7 @@ export function LogPage({
               {toast.isPr ? <IconStar size={18} /> : <IconCheck size={18} />}
               <span>{toast.message}</span>
             </div>
-            {toast.undoSetId && (
+            {toast.undoSetIds && toast.undoSetIds.length > 0 && (
               <button type="button" className="btn btn--ghost btn--sm" onClick={handleUndo}>
                 <IconUndo size={15} /> Undo
               </button>
@@ -628,12 +705,6 @@ export function LogPage({
                 History automatically.
               </p>
             </div>
-            {selectedProgress && selectedProgress.currentBestKg !== null && (
-              <div className="best-badge">
-                <span>Best</span>
-                <strong>{formatWeight(selectedProgress.currentBestKg, unit)}</strong>
-              </div>
-            )}
           </div>
 
           <form onSubmit={handleSubmit} className="log-form" noValidate>
@@ -932,7 +1003,7 @@ export function LogPage({
               )}
             </div>
 
-            <div className="inputs-row">
+            <div className="inputs-row inputs-row--three">
               <div className="field">
                 <label htmlFor="weight-input" className="field__label">
                   Weight ({unit})
@@ -1010,6 +1081,45 @@ export function LogPage({
                   </button>
                 </div>
               </div>
+
+              <div className="field">
+                <label htmlFor="sets-input" className="field__label">
+                  Sets
+                </label>
+                <div className="stepper-input">
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    onClick={() => stepSets(-1)}
+                    aria-label="Decrease sets by 1"
+                  >
+                    −
+                  </button>
+                  <input
+                    id="sets-input"
+                    type="number"
+                    inputMode="numeric"
+                    step="1"
+                    min="1"
+                    max="20"
+                    className="input input--num"
+                    value={setsInput}
+                    onChange={(e) => {
+                      setSetsInput(e.target.value);
+                      setError(null);
+                    }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    onClick={() => stepSets(1)}
+                    aria-label="Increase sets by 1"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
             </div>
 
             {error && (
@@ -1023,7 +1133,11 @@ export function LogPage({
               className="btn btn--primary btn--log-submit"
               disabled={submitting}
             >
-              {submitting ? 'Saving...' : 'Log set'}
+              {submitting
+                ? 'Saving...'
+                : Number(setsInput) > 1 && Number.isInteger(Number(setsInput))
+                  ? `Log ${Number(setsInput)} sets`
+                  : 'Log set'}
             </button>
           </form>
 

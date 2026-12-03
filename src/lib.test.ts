@@ -5,6 +5,7 @@ import {
   daysSinceLastSet,
   e1rm,
   filterExerciseSuggestions,
+  formatDayList,
   formatProgramDays,
   formatWeight,
   fromDisplay,
@@ -12,18 +13,22 @@ import {
   getConsistencyCalendar,
   getDailyWorkoutRecords,
   getProgramsForDay,
+  getRestDays,
   getTodayDayOfWeek,
   getWeeklyTrainingDays,
   isNewPersonalRecord,
+  isScheduledRestDay,
   liftProgress,
   localDateKey,
   normalizeExerciseName,
+  normalizeWorkoutDays,
   replaceExerciseIdInList,
   shouldShowBackupReminder,
   startOfWeekMonday,
   tierStatus,
   toDisplay,
   validateSetInput,
+  validateWeeklySchedule,
   type WorkoutSetLike,
 } from './lib';
 
@@ -412,5 +417,59 @@ describe('liftProgress first logged set preservation', () => {
     expect(summary.currentBestKg).toBe(60);
     expect(summary.changeFromFirstSetPct).toBe(20);
     expect(summary.totalSets).toBe(2);
+  });
+});
+
+describe('Weekly schedule and automatic rest days', () => {
+  it('normalizes and deduplicates workout days in Monday-to-Sunday order', () => {
+    expect(normalizeWorkoutDays([5, 1, 3, 1])).toEqual([1, 3, 5]);
+  });
+
+  it('computes remaining unpicked days automatically as rest days', () => {
+    expect(getRestDays([1, 3, 5])).toEqual([2, 4, 6, 7]);
+    expect(getRestDays([1, 2, 3, 4, 5, 6, 7])).toEqual([]);
+    expect(getRestDays([])).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('identifies scheduled rest days accurately', () => {
+    expect(isScheduledRestDay(2, [1, 3, 5])).toBe(true);
+    expect(isScheduledRestDay(3, [1, 3, 5])).toBe(false);
+    expect(isScheduledRestDay(2, undefined)).toBe(false);
+    expect(isScheduledRestDay(2, [])).toBe(false);
+  });
+
+  it('formats day lists cleanly', () => {
+    expect(formatDayList([])).toBe('None');
+    expect(formatDayList([1, 3, 5])).toBe('Mon, Wed, Fri');
+    expect(formatDayList([1, 2, 3, 4, 5, 6, 7])).toBe('Every day (Mon–Sun)');
+  });
+
+  it('validates weekly schedule count and derives rest days', () => {
+    expect(validateWeeklySchedule(null, []).ok).toBe(false);
+    expect(validateWeeklySchedule(0, []).ok).toBe(false);
+    expect(validateWeeklySchedule(8, [1, 2, 3]).ok).toBe(false);
+    expect(validateWeeklySchedule(3, [1, 3]).ok).toBe(false);
+    expect(validateWeeklySchedule(2, [1, 3, 5]).ok).toBe(false);
+
+    const valid = validateWeeklySchedule(3, [5, 1, 3]);
+    expect(valid.ok).toBe(true);
+    expect(valid.workoutDays).toEqual([1, 3, 5]);
+    expect(valid.restDays).toEqual([2, 4, 6, 7]);
+  });
+});
+
+describe('validateSetInput with set count', () => {
+  it('defaults sets to 1 when omitted and accepts 1..20', () => {
+    expect(validateSetInput('60', '8', 'kg')).toMatchObject({ ok: true, weightKg: 60, reps: 8, sets: 1 });
+    expect(validateSetInput('60', '8', 'kg', '4')).toMatchObject({ ok: true, weightKg: 60, reps: 8, sets: 4 });
+    expect(validateSetInput('60', '8', 'kg', '20')).toMatchObject({ ok: true, sets: 20 });
+  });
+
+  it('rejects invalid set counts', () => {
+    expect(validateSetInput('60', '8', 'kg', '0').ok).toBe(false);
+    expect(validateSetInput('60', '8', 'kg', '-2').ok).toBe(false);
+    expect(validateSetInput('60', '8', 'kg', '21').ok).toBe(false);
+    expect(validateSetInput('60', '8', 'kg', '2.5').ok).toBe(false);
+    expect(validateSetInput('60', '8', 'kg', '').ok).toBe(false);
   });
 });

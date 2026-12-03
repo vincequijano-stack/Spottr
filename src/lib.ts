@@ -40,6 +40,75 @@ export function getProgramsForDay<T extends { days: readonly DayOfWeek[] }>(
   return programs.filter((p) => p.days.includes(day));
 }
 
+export function normalizeWorkoutDays(days: readonly DayOfWeek[]): DayOfWeek[] {
+  const valid = new Set<DayOfWeek>();
+  for (const d of days) {
+    if (d >= 1 && d <= 7 && Number.isInteger(d)) {
+      valid.add(d);
+    }
+  }
+  return Array.from(valid).sort((a, b) => a - b);
+}
+
+export function getRestDays(workoutDays: readonly DayOfWeek[]): DayOfWeek[] {
+  const selected = new Set(normalizeWorkoutDays(workoutDays));
+  return DAYS_OF_WEEK.map((d) => d.day).filter((d) => !selected.has(d));
+}
+
+export function isScheduledRestDay(
+  day: DayOfWeek,
+  workoutDays?: readonly DayOfWeek[]
+): boolean {
+  if (!workoutDays || workoutDays.length === 0) return false;
+  return !workoutDays.includes(day);
+}
+
+export function formatDayList(days: readonly DayOfWeek[]): string {
+  const sorted = normalizeWorkoutDays(days);
+  if (sorted.length === 0) return 'None';
+  if (sorted.length === 7) return 'Every day (Mon–Sun)';
+  const labelMap = new Map(DAYS_OF_WEEK.map((d) => [d.day, d.short]));
+  return sorted
+    .map((d) => labelMap.get(d) ?? '')
+    .filter(Boolean)
+    .join(', ');
+}
+
+export interface ScheduleValidationResult {
+  ok: boolean;
+  workoutDays?: DayOfWeek[];
+  restDays?: DayOfWeek[];
+  error?: string;
+}
+
+export function validateWeeklySchedule(
+  daysPerWeek: number | null,
+  workoutDays: readonly DayOfWeek[]
+): ScheduleValidationResult {
+  if (daysPerWeek === null || !Number.isInteger(daysPerWeek) || daysPerWeek < 1 || daysPerWeek > 7) {
+    return { ok: false, error: 'Choose how many days per week you plan to work out (1 to 7).' };
+  }
+  const normalized = normalizeWorkoutDays(workoutDays);
+  if (normalized.length < daysPerWeek) {
+    const remaining = daysPerWeek - normalized.length;
+    return {
+      ok: false,
+      error: `Pick ${remaining} more workout ${remaining === 1 ? 'day' : 'days'} to match your ${daysPerWeek}-day goal.`,
+    };
+  }
+  if (normalized.length > daysPerWeek) {
+    return {
+      ok: false,
+      error: `Select exactly ${daysPerWeek} workout ${daysPerWeek === 1 ? 'day' : 'days'}.`,
+    };
+  }
+  return {
+    ok: true,
+    workoutDays: normalized,
+    restDays: getRestDays(normalized),
+  };
+}
+
 export interface AnimalTier {
   minKg: number;
   id: string;
@@ -176,6 +245,7 @@ export function startOfWeekMonday(now: Date = new Date()): Date {
 
 export interface WeekDayStatus {
   key: string;
+  dayOfWeek: DayOfWeek;
   shortLabel: string;
   fullLabel: string;
   isToday: boolean;
@@ -224,6 +294,7 @@ export function getWeeklyTrainingDays(
     }
     weekDays.push({
       key,
+      dayOfWeek: (i + 1) as DayOfWeek,
       shortLabel: WEEK_DAY_LABELS[i].short,
       fullLabel: WEEK_DAY_LABELS[i].full,
       isToday: key === todayKey,
@@ -463,13 +534,15 @@ export interface SetValidationResult {
   ok: boolean;
   weightKg?: number;
   reps?: number;
+  sets?: number;
   error?: string;
 }
 
 export function validateSetInput(
   weightRaw: string,
   repsRaw: string,
-  unit: WeightUnit
+  unit: WeightUnit,
+  setsRaw = '1'
 ): SetValidationResult {
   const wNum = Number(weightRaw.trim());
   if (!Number.isFinite(wNum) || wNum <= 0) {
@@ -486,7 +559,11 @@ export function validateSetInput(
   if (!Number.isInteger(rNum) || rNum < 1 || rNum > 100) {
     return { ok: false, error: 'Reps must be a whole number between 1 and 100.' };
   }
-  return { ok: true, weightKg, reps: rNum };
+  const sNum = Number(setsRaw.trim());
+  if (!Number.isInteger(sNum) || sNum < 1 || sNum > 20) {
+    return { ok: false, error: 'Sets must be a whole number between 1 and 20.' };
+  }
+  return { ok: true, weightKg, reps: rNum, sets: sNum };
 }
 
 export function isNewPersonalRecord(

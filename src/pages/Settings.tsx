@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   deleteAllData,
   exportBackup,
@@ -6,7 +6,15 @@ import {
   updateSettings,
   type UserSettings,
 } from '../db';
-import type { WeightUnit } from '../lib';
+import {
+  DAYS_OF_WEEK,
+  formatDayList,
+  getRestDays,
+  normalizeWorkoutDays,
+  validateWeeklySchedule,
+  type DayOfWeek,
+  type WeightUnit,
+} from '../lib';
 import {
   IconCheck,
   IconDownload,
@@ -24,17 +32,65 @@ export function SettingsPage({ settings }: SettingsPageProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [draftDays, setDraftDays] = useState<DayOfWeek[]>(() =>
+    normalizeWorkoutDays(settings.workoutDays ?? [])
+  );
+
+  useEffect(() => {
+    setDraftDays(normalizeWorkoutDays(settings.workoutDays ?? []));
+  }, [settings.workoutDays]);
+
+  const draftRestDays = useMemo(() => getRestDays(draftDays), [draftDays]);
+  const scheduleValidation = useMemo(
+    () => validateWeeklySchedule(draftDays.length || null, draftDays),
+    [draftDays]
+  );
+
+  const savedDays = useMemo(
+    () => normalizeWorkoutDays(settings.workoutDays ?? []),
+    [settings.workoutDays]
+  );
+  const scheduleDirty =
+    draftDays.length !== savedDays.length ||
+    draftDays.some((d, idx) => d !== savedDays[idx]);
+
   const handleUnitChange = async (unit: WeightUnit) => {
     await updateSettings({ unit });
     setStatus({ type: 'success', text: `Weight unit switched to ${unit.toUpperCase()}.` });
   };
 
-  const handleGoalChange = async (weeklyGoal: number) => {
-    await updateSettings({ weeklyGoal });
-    setStatus({
-      type: 'success',
-      text: `Weekly goal set to ${weeklyGoal} ${weeklyGoal === 1 ? 'day' : 'days'} per week.`,
-    });
+  const handleToggleDraftDay = (day: DayOfWeek) => {
+    setDraftDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)
+    );
+  };
+
+  const handleSaveSchedule = async () => {
+    if (!scheduleValidation.ok || !scheduleValidation.workoutDays) {
+      setStatus({
+        type: 'error',
+        text: 'Pick at least one workout day.',
+      });
+      return;
+    }
+    setBusy(true);
+    try {
+      await updateSettings({
+        weeklyGoal: scheduleValidation.workoutDays.length,
+        workoutDays: scheduleValidation.workoutDays,
+        scheduleConfigured: true,
+      });
+      setStatus({
+        type: 'success',
+        text: `Weekly schedule updated: ${formatDayList(scheduleValidation.workoutDays)} (${
+          draftRestDays.length > 0 ? `Rest: ${formatDayList(draftRestDays)}` : 'No rest days'
+        }).`,
+      });
+    } catch {
+      setStatus({ type: 'error', text: 'Could not save your weekly schedule.' });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleExport = async () => {
@@ -165,22 +221,73 @@ export function SettingsPage({ settings }: SettingsPageProps) {
 
           <div className="setting-row setting-row--stack">
             <div>
-              <strong className="setting-row__title">Weekly Goal</strong>
-              <p className="setting-row__desc">Target training days per week.</p>
+              <strong className="setting-row__title">Weekly Schedule</strong>
+              <p className="setting-row__desc">
+                Pick the days you usually work out. Remaining days automatically become rest days.
+              </p>
             </div>
-            <div className="goal-picker" role="group" aria-label="Weekly workout goal in days">
-              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+
+            <div
+              className="schedule-days-grid schedule-days-grid--compact"
+              role="group"
+              aria-label="Workout days from Monday to Sunday"
+            >
+              {DAYS_OF_WEEK.map((d) => {
+                const isWorkout = draftDays.includes(d.day);
+                return (
+                  <button
+                    key={d.day}
+                    type="button"
+                    className={`schedule-day-btn schedule-day-btn--compact ${
+                      isWorkout ? 'is-workout' : 'is-rest'
+                    }`}
+                    onClick={() => handleToggleDraftDay(d.day)}
+                    aria-pressed={isWorkout}
+                    aria-label={`${d.full}: ${isWorkout ? 'Workout day' : 'Rest day'}`}
+                  >
+                    <span className="schedule-day-btn__name">{d.short}</span>
+                    <span className="schedule-day-btn__status">
+                      {isWorkout ? 'Workout' : 'Rest'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="schedule-summary schedule-summary--compact">
+              <div className="schedule-summary__row">
+                <span className="schedule-summary__label">
+                  Workout ({draftDays.length} {draftDays.length === 1 ? 'day' : 'days'} / week)
+                </span>
+                <strong className="schedule-summary__value schedule-summary__value--workout">
+                  {draftDays.length > 0 ? formatDayList(draftDays) : 'Pick one or more days'}
+                </strong>
+              </div>
+              <div className="schedule-summary__row">
+                <span className="schedule-summary__label">
+                  Rest days ({draftRestDays.length})
+                </span>
+                <span className="schedule-summary__value schedule-summary__value--rest">
+                  {draftRestDays.length > 0 ? formatDayList(draftRestDays) : 'None'}
+                </span>
+              </div>
+            </div>
+
+            {scheduleDirty && (
+              <div className="settings-schedule-actions">
                 <button
-                  key={n}
                   type="button"
-                  className={`goal-pill ${settings.weeklyGoal === n ? 'is-active' : ''}`}
-                  onClick={() => handleGoalChange(n)}
-                  aria-pressed={settings.weeklyGoal === n}
+                  className="btn btn--primary btn--sm"
+                  onClick={handleSaveSchedule}
+                  disabled={!scheduleValidation.ok || busy}
                 >
-                  {n}
+                  Save Schedule
                 </button>
-              ))}
-            </div>
+                {!scheduleValidation.ok && (
+                  <span className="field__hint">Pick at least one workout day.</span>
+                )}
+              </div>
+            )}
           </div>
         </section>
 

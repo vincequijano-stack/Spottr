@@ -6,6 +6,7 @@ import { LogPage } from './pages/Log';
 import { HistoryPage } from './pages/History';
 import { AnimalsPage } from './pages/Animals';
 import { SettingsPage } from './pages/Settings';
+import { ScheduleSetup } from './components/ScheduleSetup';
 import {
   IconChart,
   IconDumbbell,
@@ -85,6 +86,23 @@ export function App({ storageError }: AppProps) {
       <Landing
         onStartTracking={() => navigate('log')}
         hasExistingData={sets.length > 0}
+      />
+    );
+  }
+
+  if (settingsLoading) {
+    return (
+      <div className="page-loading" role="status" aria-live="polite" style={{ minHeight: '100vh' }}>
+        Loading Spottr...
+      </div>
+    );
+  }
+
+  if (!settings.scheduleConfigured) {
+    return (
+      <ScheduleSetup
+        storageError={storageError}
+        onBackHome={() => navigate('landing')}
       />
     );
   }
