@@ -51,6 +51,7 @@ export function HistoryPage({
   const [viewMode, setViewMode] = useState<'daily' | 'exercise' | 'dashboard'>('daily');
   const [dashboardStyle, setDashboardStyle] = useState<'simple' | 'graphs'>('simple');
   const [selectedProgramId, setSelectedProgramId] = useState<string>('all');
+  const [exerciseSort, setExerciseSort] = useState<'logged' | 'heaviest' | 'progress' | 'az'>('logged');
   const [expandedSessionsId, setExpandedSessionsId] = useState<string | null>(null);
   const [highlightedExerciseId, setHighlightedExerciseId] = useState<string | null>(null);
   const [metric, setMetric] = useState<'weight' | 'e1rm'>('weight');
@@ -84,22 +85,67 @@ export function HistoryPage({
   );
 
   const activeProgram = useMemo(
-    () => (selectedProgramId === 'all' ? null : programs.find((p) => p.id === selectedProgramId) ?? null),
+    () =>
+      selectedProgramId === 'all' || selectedProgramId === 'logged'
+        ? null
+        : programs.find((p) => p.id === selectedProgramId) ?? null,
     [programs, selectedProgramId]
   );
 
   const visibleByExerciseList = useMemo(() => {
+    let base: Exercise[];
     if (activeProgram) {
-      return activeProgram.exerciseIds
+      base = activeProgram.exerciseIds
         .map((id) => exerciseMap.get(id))
         .filter((ex): ex is Exercise => Boolean(ex));
+    } else if (selectedProgramId === 'logged') {
+      base = myExercises.filter((ex) => loggedExerciseIds.has(ex.id));
+    } else {
+      base = [...myExercises];
     }
-    return myExercises;
-  }, [activeProgram, exerciseMap, myExercises]);
+
+    const withStats = base.map((ex) => {
+      const prog = liftProgress(sets, ex.id);
+      const gainKg =
+        prog.firstSetWeightKg !== null && prog.currentBestKg !== null
+          ? prog.currentBestKg - prog.firstSetWeightKg
+          : -1;
+      return {
+        ex,
+        hasSets: prog.totalSets > 0,
+        bestKg: prog.currentBestKg ?? -1,
+        gainKg,
+      };
+    });
+
+    withStats.sort((a, b) => {
+      if (exerciseSort === 'logged') {
+        if (a.hasSets !== b.hasSets) return a.hasSets ? -1 : 1;
+        if (b.bestKg !== a.bestKg) return b.bestKg - a.bestKg;
+        return a.ex.name.localeCompare(b.ex.name);
+      }
+      if (exerciseSort === 'heaviest') {
+        if (b.bestKg !== a.bestKg) return b.bestKg - a.bestKg;
+        return a.ex.name.localeCompare(b.ex.name);
+      }
+      if (exerciseSort === 'progress') {
+        if (b.gainKg !== a.gainKg) return b.gainKg - a.gainKg;
+        if (b.bestKg !== a.bestKg) return b.bestKg - a.bestKg;
+        return a.ex.name.localeCompare(b.ex.name);
+      }
+      return a.ex.name.localeCompare(b.ex.name);
+    });
+
+    return withStats.map((item) => item.ex);
+  }, [activeProgram, exerciseMap, myExercises, selectedProgramId, loggedExerciseIds, sets, exerciseSort]);
 
   // If the selected program was deleted, fall back to 'all'
   useEffect(() => {
-    if (selectedProgramId !== 'all' && !programs.some((p) => p.id === selectedProgramId)) {
+    if (
+      selectedProgramId !== 'all' &&
+      selectedProgramId !== 'logged' &&
+      !programs.some((p) => p.id === selectedProgramId)
+    ) {
       setSelectedProgramId('all');
     }
   }, [programs, selectedProgramId]);
@@ -425,27 +471,55 @@ export function HistoryPage({
             </button>
           </div>
 
-          {viewMode === 'exercise' && programs.length > 0 && (
-            <div className="header-control">
-              <label htmlFor="history-program-filter" className="field__label">
-                Filter by Program
-              </label>
-              <select
-                id="history-program-filter"
-                className="input input--select"
-                value={selectedProgramId}
-                onChange={(e) => {
-                  setSelectedProgramId(e.target.value);
-                  setHighlightedExerciseId(null);
-                }}
-              >
-                <option value="all">All Exercises ({myExercises.length})</option>
-                {programs.map((prog) => (
-                  <option key={prog.id} value={prog.id}>
-                    {prog.name} ({prog.exerciseIds.length})
-                  </option>
-                ))}
-              </select>
+          {viewMode === 'exercise' && (
+            <div className="history-exercise-filters">
+              <div className="header-control">
+                <label htmlFor="history-program-filter" className="field__label">
+                  Filter
+                </label>
+                <select
+                  id="history-program-filter"
+                  className="input input--select"
+                  value={selectedProgramId}
+                  onChange={(e) => {
+                    setSelectedProgramId(e.target.value);
+                    setHighlightedExerciseId(null);
+                  }}
+                >
+                  <option value="all">All Exercises ({myExercises.length})</option>
+                  <option value="logged">Logged Only ({loggedExerciseIds.size})</option>
+                  {programs.length > 0 && (
+                    <optgroup label="Your Programs">
+                      {programs.map((prog) => (
+                        <option key={prog.id} value={prog.id}>
+                          {prog.name} ({prog.exerciseIds.length})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+
+              <div className="header-control">
+                <label htmlFor="history-exercise-sort" className="field__label">
+                  Sort By
+                </label>
+                <select
+                  id="history-exercise-sort"
+                  className="input input--select"
+                  value={exerciseSort}
+                  onChange={(e) =>
+                    setExerciseSort(
+                      e.target.value as 'logged' | 'heaviest' | 'progress' | 'az'
+                    )
+                  }
+                >
+                  <option value="logged">Logged First</option>
+                  <option value="heaviest">Heaviest First</option>
+                  <option value="progress">Most Progress</option>
+                  <option value="az">Name (A → Z)</option>
+                </select>
+              </div>
             </div>
           )}
         </div>
@@ -922,7 +996,11 @@ export function HistoryPage({
             <div className="card__head card__head--wrap">
               <div>
                 <h2 className="card__title">
-                  {activeProgram ? `${activeProgram.name} Workouts` : 'All Exercises'}
+                  {activeProgram
+                    ? `${activeProgram.name} Workouts`
+                    : selectedProgramId === 'logged'
+                      ? 'Logged Exercises'
+                      : 'All Exercises'}
                 </h2>
                 <p className="card__sub">
                   {activeProgram
