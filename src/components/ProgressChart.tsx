@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { formatWeight, toDisplay, type SessionPoint, type WeightUnit } from '../lib';
+import { formatWeight, toDisplay, type ChartPoint, type WeightUnit } from '../lib';
 
 interface ProgressChartProps {
-  sessions: readonly SessionPoint[];
+  sessions: readonly ChartPoint[];
   metric: 'weight' | 'e1rm';
   unit: WeightUnit;
   exerciseName: string;
@@ -34,7 +34,9 @@ export function ProgressChart({
     const valueKg = metric === 'weight' ? first.bestWeightKg : first.bestE1rmKg;
     return (
       <div className="chart-starting-point" role="region" aria-label={`${exerciseName} starting point`}>
-        <p className="starting-point__label">Your starting point</p>
+        <p className="starting-point__label">
+          {first.label ? `${first.label} starting point` : 'Your starting point'}
+        </p>
         <div className="starting-point__value">{formatWeight(valueKg, unit)}</div>
         <p className="starting-point__meta">
           Logged on{' '}
@@ -48,10 +50,11 @@ export function ProgressChart({
         <div className="starting-point__track" aria-hidden="true">
           <span className="starting-point__dot" />
           <span className="starting-point__line" />
-          <span className="starting-point__next">Next session</span>
+          <span className="starting-point__next">Next update</span>
         </div>
         <p className="starting-point__hint">
-          Log a second session to see your progression curve take shape.
+          Update this lift&apos;s weight in Daily Records or log next week to see your progression
+          curve take shape.
         </p>
       </div>
     );
@@ -98,12 +101,19 @@ export function ProgressChart({
   const yTicks = [yMin, Math.round((yMin + yMax) / 2), yMax];
   const focused = activeIdx !== null ? coords[activeIdx] : coords[coords.length - 1];
 
+  const getPointLabel = (s: ChartPoint) =>
+    s.label ??
+    new Date(s.timestamp).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+
   return (
     <div className="chart-wrap">
       <div className="chart-readout" aria-live="polite">
         <div>
           <span className="chart-readout__label">
-            {isSample ? 'Sample session' : 'Selected session'} ·{' '}
+            {isSample ? 'Sample session' : getPointLabel(focused.session)} ·{' '}
             {new Date(focused.session.timestamp).toLocaleDateString(undefined, {
               month: 'short',
               day: 'numeric',
@@ -169,7 +179,7 @@ export function ProgressChart({
               className="chart-point-group"
               tabIndex={0}
               role="button"
-              aria-label={`${new Date(pt.session.timestamp).toLocaleDateString()}: ${pt.val} ${unit}${pt.isPr ? ', Personal Record' : ''}`}
+              aria-label={`${getPointLabel(pt.session)}: ${pt.val} ${unit}${pt.isPr ? ', Personal Record' : ''}`}
               onMouseEnter={() => setActiveIdx(idx)}
               onFocus={() => setActiveIdx(idx)}
               onMouseLeave={() => setActiveIdx(null)}
@@ -199,10 +209,7 @@ export function ProgressChart({
                   textAnchor="middle"
                   className="chart-axis-text"
                 >
-                  {new Date(pt.session.timestamp).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                  })}
+                  {getPointLabel(pt.session)}
                 </text>
               )}
             </g>

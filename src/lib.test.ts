@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   ANIMAL_LADDER,
   analyzeStrengthProfile,
+  buildWeeklyChartPoints,
   daysSinceLastSet,
   e1rm,
   filterExerciseSuggestions,
   formatDayList,
   formatProgramDays,
+  formatWeeksAgo,
   formatWeight,
   fromDisplay,
   getAnimal,
@@ -15,6 +17,7 @@ import {
   getProgramsForDay,
   getRestDays,
   getTodayDayOfWeek,
+  getWeeklyExerciseProgression,
   getWeeklyTrainingDays,
   isNewPersonalRecord,
   isScheduledRestDay,
@@ -471,5 +474,153 @@ describe('validateSetInput with set count', () => {
     expect(validateSetInput('60', '8', 'kg', '21').ok).toBe(false);
     expect(validateSetInput('60', '8', 'kg', '2.5').ok).toBe(false);
     expect(validateSetInput('60', '8', 'kg', '').ok).toBe(false);
+  });
+});
+
+describe('getWeeklyExerciseProgression', () => {
+  it('returns empty progression when no active sets exist', () => {
+    const res = getWeeklyExerciseProgression([], 'ex-bench-press');
+    expect(res.weeks).toEqual([]);
+    expect(res.latestWeek).toBeNull();
+    expect(res.previousWeek).toBeNull();
+    expect(res.weekOverWeekDeltaKg).toBeNull();
+  });
+
+  it('tracks Week 1 -> Week 2 strength gains and ignores deleted sets', () => {
+    // Week 1: Mon Nov 16, 2026 (70 lb ~= 31.751 kg)
+    // Week 2: Tue Nov 24, 2026 (75 lb ~= 34.019 kg)
+    // Current date: Thu Nov 26, 2026 (inside Week 2)
+    const now = new Date(2026, 10, 26, 12, 0);
+    const w1Kg = fromDisplay(70, 'lb');
+    const w2Kg = fromDisplay(75, 'lb');
+
+    const sets: WorkoutSetLike[] = [
+      makeSet({
+        id: 'w1-s1',
+        weightKg: fromDisplay(65, 'lb'),
+        reps: 8,
+        createdAt: new Date(2026, 10, 16, 10, 0).getTime(),
+      }),
+      makeSet({
+        id: 'w1-s2',
+        weightKg: w1Kg,
+        reps: 6,
+        createdAt: new Date(2026, 10, 18, 10, 0).getTime(),
+      }),
+      makeSet({
+        id: 'w2-s1',
+        weightKg: w2Kg,
+        reps: 6,
+        createdAt: new Date(2026, 10, 24, 10, 0).getTime(),
+      }),
+      makeSet({
+        id: 'deleted-set',
+        weightKg: 200,
+        reps: 5,
+        createdAt: new Date(2026, 10, 25, 10, 0).getTime(),
+        deletedAt: now.getTime(),
+      }),
+    ];
+
+    const prog = getWeeklyExerciseProgression(sets, 'ex-bench-press', now);
+    expect(prog.weeks).toHaveLength(2);
+
+    expect(prog.weeks[0].weekNumber).toBe(1);
+    expect(prog.weeks[0].weeksAgo).toBe(1);
+    expect(toDisplay(prog.weeks[0].bestWeightKg, 'lb')).toBe(70);
+    expect(prog.weeks[0].sessionDays).toBe(2);
+    expect(prog.weeks[0].totalSets).toBe(2);
+    expect(prog.weeks[0].deltaKg).toBeNull();
+    expect(prog.weeks[0].isPr).toBe(false);
+
+    expect(prog.weeks[1].weekNumber).toBe(2);
+    expect(prog.weeks[1].weeksAgo).toBe(0);
+    expect(toDisplay(prog.weeks[1].bestWeightKg, 'lb')).toBe(75);
+    expect(prog.weeks[1].isPr).toBe(true);
+    expect(prog.weeks[1].deltaKg).toBeGreaterThan(0);
+
+    expect(prog.previousWeek?.weekNumber).toBe(1);
+    expect(prog.latestWeek?.weekNumber).toBe(2);
+    expect(prog.weekOverWeekDeltaKg).toBeGreaterThan(0);
+    expect(prog.totalGainPct).toBe(7);
+  });
+
+  it('preserves calendar week numbers when a week is skipped and formats relative labels', () => {
+    const now = new Date(2026, 11, 2, 12, 0); // Wed Dec 2, 2026 (Week 3)
+    const sets: WorkoutSetLike[] = [
+      makeSet({
+        id: 's1',
+        weightKg: 50,
+        reps: 8,
+        createdAt: new Date(2026, 10, 16, 10, 0).getTime(), // Week 1 (Nov 16)
+      }),
+      makeSet({
+        id: 's2',
+        weightKg: 55,
+        reps: 8,
+        createdAt: new Date(2026, 11, 1, 10, 0).getTime(), // Week 3 (Dec 1)
+      }),
+    ];
+
+    const prog = getWeeklyExerciseProgression(sets, 'ex-bench-press', now);
+    expect(prog.weeks.map((w) => w.weekNumber)).toEqual([1, 3]);
+    expect(formatWeeksAgo(prog.weeks[0].weeksAgo)).toBe('2 weeks ago');
+    expect(formatWeeksAgo(prog.weeks[1].weeksAgo)).toBe('This week');
+    expect(formatWeeksAgo(1)).toBe('1 week ago');
+  });
+});
+
+describe('buildWeeklyChartPoints', () => {
+  it('plots Week 1 -> Week 2 points with PR flag for multi-week lifts', () => {
+    const now = new Date(2026, 10, 26, 12, 0);
+    const sets: WorkoutSetLike[] = [
+      makeSet({
+        id: 'w1',
+        weightKg: fromDisplay(100, 'lb'),
+        reps: 8,
+        createdAt: new Date(2026, 10, 17, 10, 0).getTime(),
+      }),
+      makeSet({
+        id: 'w2',
+        weightKg: fromDisplay(110, 'lb'),
+        reps: 8,
+        createdAt: new Date(2026, 10, 24, 10, 0).getTime(),
+      }),
+    ];
+
+    const pts = buildWeeklyChartPoints(sets, 'ex-bench-press', now);
+    expect(pts).toHaveLength(2);
+    expect(pts[0].label).toBe('Week 1');
+    expect(pts[0].isWeightPr).toBe(false);
+    expect(toDisplay(pts[0].bestWeightKg, 'lb')).toBe(100);
+    expect(pts[1].label).toBe('Week 2');
+    expect(pts[1].isWeightPr).toBe(true);
+    expect(toDisplay(pts[1].bestWeightKg, 'lb')).toBe(110);
+  });
+
+  it('plots Start -> Week 1 immediately when weight is increased within the first week', () => {
+    const now = new Date(2026, 10, 24, 15, 0);
+    const sets: WorkoutSetLike[] = [
+      makeSet({
+        id: 's1',
+        weightKg: fromDisplay(100, 'lb'),
+        reps: 8,
+        createdAt: new Date(2026, 10, 24, 10, 0).getTime(),
+      }),
+      makeSet({
+        id: 's2',
+        weightKg: fromDisplay(110, 'lb'),
+        reps: 8,
+        createdAt: new Date(2026, 10, 24, 14, 0).getTime(),
+      }),
+    ];
+
+    const pts = buildWeeklyChartPoints(sets, 'ex-bench-press', now);
+    expect(pts).toHaveLength(2);
+    expect(pts[0].label).toBe('Start');
+    expect(toDisplay(pts[0].bestWeightKg, 'lb')).toBe(100);
+    expect(pts[1].label).toBe('Week 1');
+    expect(pts[1].isWeightPr).toBe(true);
+    expect(toDisplay(pts[1].bestWeightKg, 'lb')).toBe(110);
   });
 });

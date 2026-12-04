@@ -9,19 +9,25 @@ import {
   type WorkoutSet,
 } from '../db';
 import {
+  buildWeeklyChartPoints,
   formatProgramDays,
+  formatWeeksAgo,
   formatWeight,
-  getConsistencyCalendar,
+  getAnimal,
   getDailyWorkoutRecords,
   getTodayDayOfWeek,
   getTotalTrainingDays,
+  getWeeklyExerciseProgression,
   getWeeklyTrainingDays,
   liftProgress,
   localDateKey,
   toDisplay,
   validateSetInput,
 } from '../lib';
-import { ConsistencyCalendar } from '../components/ConsistencyCalendar';
+import {
+  ExerciseSummaryChart,
+  type ExerciseGraphSummaryItem,
+} from '../components/ExerciseSummaryChart';
 import { ProgressChart } from '../components/ProgressChart';
 import { IconArrowRight, IconCheck, IconClose, IconEdit, IconStar, IconTrash } from '../components/Icons';
 
@@ -42,9 +48,11 @@ export function HistoryPage({
   loading,
   onNavigate,
 }: HistoryPageProps) {
-  const [viewMode, setViewMode] = useState<'daily' | 'exercise'>('daily');
-  const [selectedExerciseId, setSelectedExerciseId] = useState<string>('');
-  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'daily' | 'exercise' | 'dashboard'>('daily');
+  const [dashboardStyle, setDashboardStyle] = useState<'simple' | 'graphs'>('simple');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('all');
+  const [expandedSessionsId, setExpandedSessionsId] = useState<string | null>(null);
+  const [highlightedExerciseId, setHighlightedExerciseId] = useState<string | null>(null);
   const [metric, setMetric] = useState<'weight' | 'e1rm'>('weight');
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<string>('');
@@ -69,50 +77,41 @@ export function HistoryPage({
     return ids;
   }, [sets]);
 
-  // User's own exercises (custom-added or logged) vs system suggestions
+  // User's own exercises (custom-added or logged)
   const myExercises = useMemo(
     () => exercises.filter((ex) => ex.isCustom || loggedExerciseIds.has(ex.id)),
     [exercises, loggedExerciseIds]
   );
 
-  const myExerciseIds = useMemo(
-    () => new Set(myExercises.map((e) => e.id)),
-    [myExercises]
+  const activeProgram = useMemo(
+    () => (selectedProgramId === 'all' ? null : programs.find((p) => p.id === selectedProgramId) ?? null),
+    [programs, selectedProgramId]
   );
 
-  const suggestedExercises = useMemo(
-    () => exercises.filter((ex) => !myExerciseIds.has(ex.id)),
-    [exercises, myExerciseIds]
-  );
-
-  // Pick first exercise with logged sets, else first of user's exercises, else first exercise
-  useEffect(() => {
-    if (selectedExerciseId && exerciseMap.has(selectedExerciseId)) return;
-    if (exercises.length === 0) return;
-    const firstLogged = exercises.find((ex) => loggedExerciseIds.has(ex.id));
-    if (firstLogged) {
-      setSelectedExerciseId(firstLogged.id);
-    } else if (myExercises.length > 0) {
-      setSelectedExerciseId(myExercises[0].id);
-    } else {
-      setSelectedExerciseId(exercises[0].id);
+  const visibleByExerciseList = useMemo(() => {
+    if (activeProgram) {
+      return activeProgram.exerciseIds
+        .map((id) => exerciseMap.get(id))
+        .filter((ex): ex is Exercise => Boolean(ex));
     }
-  }, [exercises, myExercises, loggedExerciseIds, selectedExerciseId, exerciseMap]);
+    return myExercises;
+  }, [activeProgram, exerciseMap, myExercises]);
+
+  // If the selected program was deleted, fall back to 'all'
+  useEffect(() => {
+    if (selectedProgramId !== 'all' && !programs.some((p) => p.id === selectedProgramId)) {
+      setSelectedProgramId('all');
+    }
+  }, [programs, selectedProgramId]);
 
   const totalTrainingDays = useMemo(() => getTotalTrainingDays(sets), [sets]);
   const weekly = useMemo(() => getWeeklyTrainingDays(sets), [sets]);
-  const calendarCells = useMemo(() => getConsistencyCalendar(sets, 12), [sets]);
   const dailyRecords = useMemo(() => getDailyWorkoutRecords(sets), [sets]);
 
   const totalDailyPrs = useMemo(
     () => dailyRecords.reduce((acc, day) => acc + day.prCount, 0),
     [dailyRecords]
   );
-
-  const visibleDailyRecords = useMemo(() => {
-    if (!selectedDateKey) return dailyRecords;
-    return dailyRecords.filter((d) => d.dateKey === selectedDateKey);
-  }, [dailyRecords, selectedDateKey]);
 
   // Per-exercise summaries for the user's own exercise list
   const myExerciseSummaries = useMemo(() => {
@@ -122,28 +121,87 @@ export function HistoryPage({
     }));
   }, [myExercises, sets]);
 
-  const progress = useMemo(
-    () => (selectedExerciseId ? liftProgress(sets, selectedExerciseId) : null),
-    [sets, selectedExerciseId]
-  );
+  // All logged exercises with their progress, weekly comparison, and chart points
+  const loggedExerciseSummaries = useMemo(() => {
+    return myExerciseSummaries
+      .filter((item) => item.progress.totalSets > 0)
+      .map((item) => ({
+        ...item,
+        weekly: getWeeklyExerciseProgression(sets, item.exercise.id),
+        chartPoints: buildWeeklyChartPoints(sets, item.exercise.id),
+      }))
+      .sort((a, b) => b.progress.totalSessions - a.progress.totalSessions);
+  }, [myExerciseSummaries, sets]);
 
-  const selectedExercise = exerciseMap.get(selectedExerciseId);
-  const exerciseName = selectedExercise?.name ?? 'Exercise';
+  const exerciseSummaryGraphItems = useMemo<ExerciseGraphSummaryItem[]>(() => {
+    return loggedExerciseSummaries
+      .filter(
+        (item) =>
+          item.progress.firstSetWeightKg !== null && item.progress.currentBestKg !== null
+      )
+      .map((item) => ({
+        exerciseId: item.exercise.id,
+        exerciseName: item.exercise.name,
+        startWeightKg: item.progress.firstSetWeightKg!,
+        currentWeightKg: item.progress.currentBestKg!,
+        weeksCount: item.weekly.weeks.length,
+        changePct:
+          item.progress.changeFromFirstSetPct !== null && item.progress.changeFromFirstSetPct > 0
+            ? item.progress.changeFromFirstSetPct
+            : item.progress.changePct,
+      }))
+      .sort((a, b) => b.currentWeightKg - a.currentWeightKg);
+  }, [loggedExerciseSummaries]);
 
-  const prCount = useMemo(() => {
-    if (!progress) return 0;
-    return progress.sessions.filter((s) =>
-      metric === 'weight' ? s.isWeightPr : s.isE1rmPr
-    ).length;
-  }, [progress, metric]);
+  // Plain-English summary stats for the beginner-friendly Simple Dashboard
+  const dashboardStory = useMemo(() => {
+    let totalGainedKg = 0;
+    let improvedLifts = 0;
+    let biggestJump: { name: string; gainKg: number } | null = null;
+
+    for (const item of exerciseSummaryGraphItems) {
+      const gain = item.currentWeightKg - item.startWeightKg;
+      if (gain > 0) {
+        totalGainedKg += gain;
+        improvedLifts++;
+        if (!biggestJump || gain > biggestJump.gainKg) {
+          biggestJump = { name: item.exerciseName, gainKg: gain };
+        }
+      }
+    }
+
+    return {
+      totalLifts: exerciseSummaryGraphItems.length,
+      improvedLifts,
+      totalGainedKg,
+      biggestJump,
+    };
+  }, [exerciseSummaryGraphItems]);
 
   const inspectExercise = (exerciseId: string) => {
-    setSelectedExerciseId(exerciseId);
+    const ownerProgram = programs.find((p) => p.exerciseIds.includes(exerciseId));
+    setSelectedProgramId(ownerProgram ? ownerProgram.id : 'all');
+    setHighlightedExerciseId(exerciseId);
     setViewMode('exercise');
   };
 
-  const handleToggleDateFilter = (dateKey: string) => {
-    setSelectedDateKey((prev) => (prev === dateKey ? null : dateKey));
+  const formatWeekRange = (startTs: number, endTs: number) => {
+    const startStr = new Date(startTs).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+    const endStr = new Date(endTs).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+    return `${startStr} – ${endStr}`;
+  };
+
+  const formatSignedDelta = (deltaKg: number) => {
+    const val = toDisplay(Math.abs(deltaKg), unit);
+    const formatted = Number.isInteger(val) ? String(val) : val.toFixed(1);
+    const sign = deltaKg > 0 ? '+' : deltaKg < 0 ? '−' : '';
+    return `${sign}${formatted} ${unit}`;
   };
 
   // Map each exercise ID to the names of programs that include it
@@ -234,10 +292,6 @@ export function HistoryPage({
       const targetId = result.exercise.id;
       const nameChanged = result.previousName !== result.exercise.name;
 
-      if (selectedExerciseId === exercise.id && targetId !== exercise.id) {
-        setSelectedExerciseId(targetId);
-      }
-
       if (validatedSet) {
         await logWorkoutSet(targetId, validatedSet.weightKg, validatedSet.reps);
       }
@@ -306,6 +360,24 @@ export function HistoryPage({
     }
   };
 
+  const editExerciseInDailyRecords = (ex: Exercise) => {
+    setViewMode('daily');
+    startEditingExercise(ex);
+  };
+
+  const programExerciseIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const p of programs) {
+      for (const id of p.exerciseIds) ids.add(id);
+    }
+    return ids;
+  }, [programs]);
+
+  const unassignedExerciseSummaries = useMemo(
+    () => myExerciseSummaries.filter(({ exercise }) => !programExerciseIdSet.has(exercise.id)),
+    [myExerciseSummaries, programExerciseIdSet]
+  );
+
   if (loading) {
     return (
       <div className="page-loading" role="status" aria-live="polite">
@@ -314,37 +386,14 @@ export function HistoryPage({
     );
   }
 
-  // Helper to match a daily record's exercises against user's programs with completion counts
-  const getMatchingPrograms = (dayExerciseIds: string[]) => {
-    const idSet = new Set(dayExerciseIds);
-    return programs
-      .map((p) => {
-        const done = p.exerciseIds.filter((id) => idSet.has(id)).length;
-        return {
-          id: p.id,
-          name: p.name,
-          done,
-          total: p.exerciseIds.length,
-          complete: p.exerciseIds.length > 0 && done >= p.exerciseIds.length,
-        };
-      })
-      .filter((m) => m.done > 0);
-  };
-
-  const formatTime = (ts: number) =>
-    new Date(ts).toLocaleTimeString(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-
   return (
     <div className="tracker-page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Progress &amp; history</h1>
           <p className="page-subtitle">
-            Review your daily workout records, your full exercise list, and lift-by-lift
-            progression.
+            Review your daily workout records, track week-by-week strength gains, or open the
+            graph dashboard.
           </p>
         </div>
 
@@ -366,40 +415,36 @@ export function HistoryPage({
             >
               By Exercise
             </button>
+            <button
+              type="button"
+              className={`segmented__btn ${viewMode === 'dashboard' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('dashboard')}
+              aria-pressed={viewMode === 'dashboard'}
+            >
+              Dashboard
+            </button>
           </div>
 
-          {viewMode === 'exercise' && (
+          {viewMode === 'exercise' && programs.length > 0 && (
             <div className="header-control">
-              <label htmlFor="history-exercise-select" className="field__label">
-                Inspect Exercise
+              <label htmlFor="history-program-filter" className="field__label">
+                Filter by Program
               </label>
               <select
-                id="history-exercise-select"
+                id="history-program-filter"
                 className="input input--select"
-                value={selectedExerciseId}
-                onChange={(e) => setSelectedExerciseId(e.target.value)}
+                value={selectedProgramId}
+                onChange={(e) => {
+                  setSelectedProgramId(e.target.value);
+                  setHighlightedExerciseId(null);
+                }}
               >
-                {myExercises.length > 0 && (
-                  <optgroup label="My Exercises">
-                    {myExercises.map((ex) => {
-                      const count = sets.filter((s) => s.exerciseId === ex.id).length;
-                      return (
-                        <option key={ex.id} value={ex.id}>
-                          {ex.name} {count > 0 ? `(${count})` : '(0)'}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-                {suggestedExercises.length > 0 && (
-                  <optgroup label="Suggested Exercises">
-                    {suggestedExercises.map((ex) => (
-                      <option key={ex.id} value={ex.id}>
-                        {ex.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
+                <option value="all">All Exercises ({myExercises.length})</option>
+                {programs.map((prog) => (
+                  <option key={prog.id} value={prog.id}>
+                    {prog.name} ({prog.exerciseIds.length})
+                  </option>
+                ))}
               </select>
             </div>
           )}
@@ -408,66 +453,57 @@ export function HistoryPage({
 
       {viewMode === 'daily' ? (
         <>
-          {/* Daily Overview KPIs */}
-          <section className="kpi-grid" aria-label="Workout overview metrics">
-            <div className="kpi-card">
-              <span className="kpi-card__label">Training Days</span>
-              <strong className="kpi-card__value">{totalTrainingDays}</strong>
-              <span className="kpi-card__sub">
-                {sets.length} total {sets.length === 1 ? 'set' : 'sets'} logged
-              </span>
+          {exerciseStatusMsg && (
+            <div className="my-exercise-status" role="status" aria-live="polite">
+              <span>{exerciseStatusMsg}</span>
+              <button
+                type="button"
+                className="icon-btn icon-btn--subtle"
+                onClick={() => setExerciseStatusMsg(null)}
+                aria-label="Dismiss message"
+              >
+                <IconClose size={15} />
+              </button>
             </div>
+          )}
 
-            <div className="kpi-card">
-              <span className="kpi-card__label">My Exercises</span>
-              <strong className="kpi-card__value">{myExercises.length}</strong>
-              <span className="kpi-card__sub">
-                {loggedExerciseIds.size} with logged sets
-              </span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-card__label">Weekly Goal</span>
-              <strong className="kpi-card__value">
-                {weekly.daysCompleted} / {settings.weeklyGoal}
-              </strong>
-              <span className="kpi-card__sub">Training days this week</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-card__label">Personal Records</span>
-              <strong className="kpi-card__value">{totalDailyPrs}</strong>
-              <span className="kpi-card__sub">
-                {dailyRecords.length > 0
-                  ? `Latest: ${new Date(dailyRecords[0].timestamp).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                    })}`
-                  : 'Log sets to unlock PRs'}
-              </span>
-            </div>
-          </section>
-
-          {/* Workout Programs Schedule Card */}
-          {programs.length > 0 && (
-            <section className="card" aria-label="Your workout programs">
-              <div className="card__head card__head--wrap">
-                <div>
-                  <h2 className="card__title">Your Programs</h2>
-                  <p className="card__sub">
-                    Your scheduled training splits, connected exercises, and latest logged numbers.
-                    Tap any exercise to inspect its progression chart.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => onNavigate('log')}
-                >
-                  Manage Programs <IconArrowRight size={15} />
-                </button>
+          {/* Your Programs — Primary Daily Records View */}
+          <section className="card" aria-label="Your workout programs">
+            <div className="card__head card__head--wrap">
+              <div>
+                <h2 className="card__title">Your Programs</h2>
+                <p className="card__sub">
+                  All the programs you created and their current weights. Edit any weight here when
+                  you get stronger — By Exercise and Dashboard update automatically.
+                </p>
               </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => onNavigate('log')}
+              >
+                Manage Programs <IconArrowRight size={15} />
+              </button>
+            </div>
 
+            {programs.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-state__title">No programs created yet</p>
+                <p className="empty-state__desc">
+                  Create a workout program on the Workout Log tab (like Push Day or Full Body) and
+                  all of your exercises will show up here.
+                </p>
+                <div className="card__footer-action">
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => onNavigate('log')}
+                  >
+                    Create a Program <IconArrowRight size={17} />
+                  </button>
+                </div>
+              </div>
+            ) : (
               <div className="history-programs-grid">
                 {programs.map((prog) => {
                   const isTodayProg = prog.days.includes(todayDay);
@@ -496,8 +532,115 @@ export function HistoryPage({
                           const exProg = liftProgress(sets, ex.id);
                           const lastSet = latestSetByExercise.get(ex.id);
                           const todayCount = todaySetsByExercise.get(ex.id) ?? 0;
+                          const isEditing = editingExerciseId === ex.id;
+
+                          if (isEditing) {
+                            return (
+                              <li key={ex.id}>
+                                <form
+                                  className="program-inline-editor"
+                                  onSubmit={(e) =>
+                                    void handleSaveExerciseEdit(e, ex, exProg.firstSetWeightKg)
+                                  }
+                                >
+                                  <div className="program-inline-editor__head">
+                                    <strong>{ex.name}</strong>
+                                    {exProg.firstSetWeightKg !== null && (
+                                      <span>
+                                        Start: {formatWeight(exProg.firstSetWeightKg, unit)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="my-exercise-tile__weight-row">
+                                    <div className="my-exercise-tile__field">
+                                      <label
+                                        htmlFor={`prog-weight-${prog.id}-${ex.id}`}
+                                        className="my-exercise-tile__label"
+                                      >
+                                        New weight ({unit})
+                                      </label>
+                                      <input
+                                        id={`prog-weight-${prog.id}-${ex.id}`}
+                                        type="text"
+                                        inputMode="decimal"
+                                        className="input my-exercise-tile__input"
+                                        value={editWeightDraft}
+                                        onChange={(e) => {
+                                          setEditWeightDraft(e.target.value);
+                                          if (editError) setEditError(null);
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            cancelEditingExercise();
+                                          }
+                                        }}
+                                        autoFocus
+                                        disabled={savingEdit}
+                                        placeholder={unit === 'kg' ? 'e.g. 50' : 'e.g. 110'}
+                                      />
+                                    </div>
+                                    <div className="my-exercise-tile__field my-exercise-tile__field--reps">
+                                      <label
+                                        htmlFor={`prog-reps-${prog.id}-${ex.id}`}
+                                        className="my-exercise-tile__label"
+                                      >
+                                        Reps
+                                      </label>
+                                      <input
+                                        id={`prog-reps-${prog.id}-${ex.id}`}
+                                        type="text"
+                                        inputMode="numeric"
+                                        className="input my-exercise-tile__input"
+                                        value={editRepsDraft}
+                                        onChange={(e) => {
+                                          setEditRepsDraft(e.target.value);
+                                          if (editError) setEditError(null);
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            cancelEditingExercise();
+                                          }
+                                        }}
+                                        disabled={savingEdit}
+                                        placeholder="8"
+                                      />
+                                    </div>
+                                  </div>
+                                  <span className="my-exercise-tile__sync-hint">
+                                    Saves as your new current weight and updates By Exercise &amp;
+                                    Dashboard graphs automatically.
+                                  </span>
+                                  {editError && (
+                                    <p className="my-exercise-tile__error" role="alert">
+                                      {editError}
+                                    </p>
+                                  )}
+                                  <div className="my-exercise-tile__edit-actions">
+                                    <button
+                                      type="submit"
+                                      className="btn btn--primary btn--sm"
+                                      disabled={savingEdit}
+                                    >
+                                      <IconCheck size={14} /> {savingEdit ? 'Saving...' : 'Save Weight'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn--ghost btn--sm"
+                                      onClick={cancelEditingExercise}
+                                      disabled={savingEdit}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </form>
+                              </li>
+                            );
+                          }
+
                           return (
-                            <li key={ex.id}>
+                            <li key={ex.id} className="program-ex-item">
                               <button
                                 type="button"
                                 className="history-program-ex-row"
@@ -507,16 +650,26 @@ export function HistoryPage({
                                   <strong>{ex.name}</strong>
                                   <span>
                                     {lastSet
-                                      ? `Last: ${formatWeight(lastSet.weightKg, unit)} × ${lastSet.reps}`
+                                      ? `Current: ${formatWeight(lastSet.weightKg, unit)} × ${lastSet.reps}`
                                       : 'Not logged yet'}
                                     {todayCount > 0 && ` · ${todayCount} today`}
                                   </span>
                                 </div>
                                 <span className="history-program-ex-row__best">
                                   {exProg.currentBestKg !== null
-                                    ? `Best ${formatWeight(exProg.currentBestKg, unit)}`
+                                    ? formatWeight(exProg.currentBestKg, unit)
                                     : '—'}
                                 </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="program-ex-edit-btn"
+                                onClick={() => startEditingExercise(ex)}
+                                aria-label={`Edit ${ex.name} weight`}
+                                title="Edit weight"
+                              >
+                                <IconEdit size={15} />
+                                <span>Edit</span>
                               </button>
                             </li>
                           );
@@ -526,54 +679,33 @@ export function HistoryPage({
                   );
                 })}
               </div>
-            </section>
-          )}
+            )}
+          </section>
 
-          {/* My Exercises Schedule / Overview */}
-          <section className="card" aria-label="Your listed exercises">
-            <div className="card__head card__head--wrap">
-              <div>
-                <h2 className="card__title">My Exercises</h2>
-                <p className="card__sub">
-                  Exercises you wrote down or logged in Workout Log. Tap any lift to inspect its
-                  progression chart, or edit its name and weight (your first logged weight stays
-                  saved to track progress).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => onNavigate('log')}
-              >
-                Add / Log Exercise <IconArrowRight size={15} />
-              </button>
-            </div>
-
-            {exerciseStatusMsg && (
-              <div className="my-exercise-status" role="status" aria-live="polite">
-                <span>{exerciseStatusMsg}</span>
+          {/* Other Exercises (not part of any program, or shown when no programs exist) */}
+          {unassignedExerciseSummaries.length > 0 && (
+            <section className="card" aria-label="Other exercises">
+              <div className="card__head card__head--wrap">
+                <div>
+                  <h2 className="card__title">
+                    {programs.length > 0 ? 'Other Exercises' : 'My Exercises'}
+                  </h2>
+                  <p className="card__sub">
+                    Edit any exercise&apos;s weight here — By Exercise and Dashboard update
+                    automatically.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  className="icon-btn icon-btn--subtle"
-                  onClick={() => setExerciseStatusMsg(null)}
-                  aria-label="Dismiss message"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => onNavigate('log')}
                 >
-                  <IconClose size={15} />
+                  Add / Log Exercise <IconArrowRight size={15} />
                 </button>
               </div>
-            )}
 
-            {myExerciseSummaries.length === 0 ? (
-              <div className="empty-state">
-                <p className="empty-state__title">Your exercise list is empty</p>
-                <p className="empty-state__desc">
-                  Head to Workout Log, write down your exercises or lifting schedule, and they will
-                  appear here automatically.
-                </p>
-              </div>
-            ) : (
               <div className="my-exercise-grid">
-                {myExerciseSummaries.map(({ exercise, progress: exProg }) => {
+                {unassignedExerciseSummaries.map(({ exercise, progress: exProg }) => {
                   const isEditing = editingExerciseId === exercise.id;
                   const linkedPrograms = programsByExerciseId.get(exercise.id) ?? [];
 
@@ -778,46 +910,46 @@ export function HistoryPage({
                   );
                 })}
               </div>
-            )}
-          </section>
-
-          {/* Daily Workout Records Feed */}
-          <section className="card" aria-label="Daily workout records">
+            </section>
+          )}
+        </>
+      ) : viewMode === 'exercise' ? (
+        <>
+          <section
+            className="card"
+            aria-label={activeProgram ? `${activeProgram.name} workouts` : 'All exercises'}
+          >
             <div className="card__head card__head--wrap">
               <div>
-                <h2 className="card__title">Daily Workout Records</h2>
+                <h2 className="card__title">
+                  {activeProgram ? `${activeProgram.name} Workouts` : 'All Exercises'}
+                </h2>
                 <p className="card__sub">
-                  {selectedDateKey
-                    ? `Showing workout record for ${selectedDateKey}.`
-                    : dailyRecords.length > 0
-                      ? `${dailyRecords.length} ${dailyRecords.length === 1 ? 'day' : 'days'} recorded — every program, exercise, weight, rep, and set logged.`
-                      : 'Every workout day you complete in Workout Log will appear here automatically.'}
+                  {activeProgram
+                    ? `${formatProgramDays(activeProgram.days)} · ${visibleByExerciseList.length} ${visibleByExerciseList.length === 1 ? 'exercise' : 'exercises'} in this program. Edit any weight in Daily Records to update here and on Dashboard.`
+                    : `${visibleByExerciseList.length} ${visibleByExerciseList.length === 1 ? 'exercise' : 'exercises'} tracked. Edit any weight in Daily Records to update here and on Dashboard.`}
                 </p>
               </div>
-              {selectedDateKey ? (
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  onClick={() => setSelectedDateKey(null)}
-                >
-                  Clear date filter
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => onNavigate('log')}
-                >
-                  Log Workout <IconArrowRight size={15} />
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setViewMode('dashboard')}
+              >
+                Open Graph Dashboard <IconArrowRight size={15} />
+              </button>
             </div>
 
-            {visibleDailyRecords.length === 0 ? (
+            {visibleByExerciseList.length === 0 ? (
               <div className="empty-state">
-                <p className="empty-state__title">No daily workout records yet</p>
+                <p className="empty-state__title">
+                  {activeProgram
+                    ? `No exercises in ${activeProgram.name} yet`
+                    : 'No exercises logged yet'}
+                </p>
                 <p className="empty-state__desc">
-                  Log your sets on the Workout Log tab to build your daily record history.
+                  {activeProgram
+                    ? 'Add exercises to this program on the Workout Log tab to track them here.'
+                    : 'Log your first set on the Workout Log tab to see your current weight and week-by-week strength gains here.'}
                 </p>
                 <div className="card__footer-action">
                   <button
@@ -825,207 +957,480 @@ export function HistoryPage({
                     className="btn btn--primary"
                     onClick={() => onNavigate('log')}
                   >
-                    Log Your First Set <IconArrowRight size={17} />
+                    Go to Workout Log <IconArrowRight size={17} />
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="daily-record-list">
-                {visibleDailyRecords.map((day) => {
-                  const isToday = day.dateKey === todayKey;
-                  const matchedPrograms = getMatchingPrograms(
-                    day.exercises.map((e) => e.exerciseId)
-                  );
-                  const startTime = formatTime(day.timestamp);
-                  const endTime = formatTime(day.lastTimestamp);
-                  const timeSpan = startTime === endTime ? startTime : `${startTime} – ${endTime}`;
+              <div className="program-filtered-list">
+                {visibleByExerciseList.map((ex) => {
+                  const exProg = liftProgress(sets, ex.id);
+                  const exWeekly = getWeeklyExerciseProgression(sets, ex.id);
+                  const lastSet = latestSetByExercise.get(ex.id);
+                  const startKg = exProg.firstSetWeightKg;
+                  const gainedKg =
+                    startKg !== null && exProg.currentBestKg !== null
+                      ? exProg.currentBestKg - startKg
+                      : 0;
+                  const sessionsExpanded = expandedSessionsId === ex.id;
+                  const isHighlighted = highlightedExerciseId === ex.id;
+
                   return (
-                    <article key={day.dateKey} className="daily-record">
-                      <div className="daily-record__head">
-                        <div className="daily-record__date-wrap">
-                          <h3 className="daily-record__date">
-                            {new Date(day.timestamp).toLocaleDateString(undefined, {
-                              weekday: 'long',
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}
-                          </h3>
-                          {isToday && <span className="tag">Today</span>}
-                          {matchedPrograms.map((prog) => (
-                            <span
-                              key={prog.id}
-                              className={`tag ${prog.complete ? 'tag--accent' : ''}`}
-                            >
-                              {prog.name} · {prog.done}/{prog.total}
-                              {prog.complete ? ' ✓' : ''}
-                            </span>
-                          ))}
-                          {day.prCount > 0 && (
-                            <span className="tag tag--accent">
-                              <IconStar size={12} /> {day.prCount}{' '}
-                              {day.prCount === 1 ? 'PR' : 'PRs'}
+                    <article
+                      key={ex.id}
+                      className={`program-filtered-card ${
+                        isHighlighted ? 'program-filtered-card--highlight' : ''
+                      }`}
+                    >
+                      <div className="program-filtered-card__head">
+                        <div className="program-filtered-card__title-wrap">
+                          <h3 className="program-filtered-card__title">{ex.name}</h3>
+                          <div className="program-filtered-card__current">
+                            <strong>
+                              {lastSet
+                                ? `${formatWeight(lastSet.weightKg, unit)} × ${lastSet.reps}`
+                                : 'Not logged yet'}
+                            </strong>
+                            {gainedKg > 0 && (
+                              <span className="tag tag--accent">
+                                {formatSignedDelta(gainedKg)}
+                                {exProg.changeFromFirstSetPct !== null &&
+                                exProg.changeFromFirstSetPct > 0
+                                  ? ` (+${exProg.changeFromFirstSetPct}%)`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                          {startKg !== null && (
+                            <span className="program-filtered-card__start">
+                              Starting weight: {formatWeight(startKg, unit)}
                             </span>
                           )}
                         </div>
-                        <div className="daily-record__summary">
-                          <span>{timeSpan}</span>
-                          <span>·</span>
-                          <span>
-                            {day.exerciseCount}{' '}
-                            {day.exerciseCount === 1 ? 'exercise' : 'exercises'}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {day.totalSets} {day.totalSets === 1 ? 'set' : 'sets'}
-                          </span>
-                          <span>·</span>
-                          <span>{day.totalReps} reps</span>
-                          <span>·</span>
-                          <span>Vol {formatWeight(day.totalVolumeKg, unit)}</span>
+
+                        <div className="program-filtered-card__actions">
+                          <button
+                            type="button"
+                            className="btn btn--secondary btn--sm"
+                            onClick={() => editExerciseInDailyRecords(ex)}
+                          >
+                            <IconEdit size={14} /> Edit Weight
+                          </button>
+                          {exProg.sessions.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() =>
+                                setExpandedSessionsId((prev) => (prev === ex.id ? null : ex.id))
+                              }
+                              aria-expanded={sessionsExpanded}
+                            >
+                              {sessionsExpanded
+                                ? 'Hide Sessions'
+                                : `Sessions (${exProg.sessions.length})`}
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      <ul className="daily-exercise-list">
-                        {day.exercises.map((exDay) => {
-                          const exName = exerciseMap.get(exDay.exerciseId)?.name ?? 'Exercise';
-                          return (
-                            <li key={exDay.exerciseId} className="daily-exercise-item">
-                              <div className="daily-exercise-item__top">
-                                <button
-                                  type="button"
-                                  className="daily-exercise-item__link"
-                                  onClick={() => inspectExercise(exDay.exerciseId)}
-                                >
-                                  <span>{exName}</span>
-                                  <IconArrowRight size={14} />
-                                </button>
-                                <div className="daily-exercise-item__right">
-                                  {exDay.hasPr && (
-                                    <span className="tag tag--accent">
-                                      <IconStar size={11} /> PR
-                                    </span>
-                                  )}
-                                  <span className="daily-exercise-item__best">
-                                    Best {formatWeight(exDay.bestWeightKg, unit)} · Est. 1RM{' '}
-                                    {formatWeight(exDay.bestE1rmKg, unit)} · {exDay.totalReps} reps
+                      {exWeekly.weeks.length === 0 ? (
+                        <p className="program-filtered-card__empty">
+                          No weekly records yet — edit weight in Daily Records or log a set to
+                          start Week 1.
+                        </p>
+                      ) : (
+                        <ol className="weekly-progress-list">
+                          {exWeekly.weeks.map((wk) => (
+                            <li
+                              key={wk.weekStartKey}
+                              className={`weekly-progress-row ${
+                                wk.isPr ? 'weekly-progress-row--pr' : ''
+                              }`}
+                            >
+                              <div className="weekly-progress-row__left">
+                                <div className="weekly-progress-row__headline">
+                                  <span className="weekly-progress-row__week">
+                                    Week {wk.weekNumber}
                                   </span>
+                                  <span className="weekly-progress-row__sep" aria-hidden="true">
+                                    —
+                                  </span>
+                                  <span className="weekly-progress-row__exercise">{ex.name}</span>
+                                  <span className="weekly-progress-row__sep" aria-hidden="true">
+                                    —
+                                  </span>
+                                  <strong className="weekly-progress-row__weight">
+                                    {formatWeight(wk.bestWeightKg, unit)}
+                                  </strong>
                                 </div>
+                                <span className="weekly-progress-row__meta">
+                                  {formatWeeksAgo(wk.weeksAgo)} ·{' '}
+                                  {formatWeekRange(wk.weekStartTs, wk.weekEndTs)} · {wk.bestReps}{' '}
+                                  {wk.bestReps === 1 ? 'rep' : 'reps'} best set · {wk.totalSets}{' '}
+                                  {wk.totalSets === 1 ? 'set' : 'sets'}
+                                </span>
                               </div>
-
-                              <div className="daily-set-pills">
-                                {exDay.sets.map((st, idx) => (
-                                  <span key={st.id} className="daily-set-pill">
-                                    <span className="daily-set-pill__idx">#{idx + 1}</span>
-                                    <strong>
-                                      {formatWeight(st.weightKg, unit)} × {st.reps}
-                                    </strong>
-                                    <span className="daily-set-pill__time">
-                                      {formatTime(st.createdAt)}
-                                    </span>
+                              <div className="weekly-progress-row__badges">
+                                {wk.deltaKg !== null && wk.deltaKg > 0 && (
+                                  <span className="tag tag--accent">
+                                    {formatSignedDelta(wk.deltaKg)}
+                                    {wk.deltaPct !== null && wk.deltaPct > 0
+                                      ? ` (+${wk.deltaPct}%)`
+                                      : ''}
                                   </span>
-                                ))}
+                                )}
+                                {wk.deltaKg !== null && wk.deltaKg === 0 && (
+                                  <span className="tag">Same as prev week</span>
+                                )}
+                                {wk.deltaKg !== null && wk.deltaKg < 0 && (
+                                  <span className="tag">{formatSignedDelta(wk.deltaKg)}</span>
+                                )}
+                                {wk.isPr && (
+                                  <span className="tag tag--accent">
+                                    <IconStar size={12} /> PR
+                                  </span>
+                                )}
                               </div>
                             </li>
-                          );
-                        })}
-                      </ul>
+                          ))}
+                        </ol>
+                      )}
+
+                      {sessionsExpanded && exProg.sessions.length > 0 && (
+                        <div className="program-filtered-card__sessions">
+                          <span className="program-filtered-card__sessions-label">
+                            Session Breakdown
+                          </span>
+                          <ul className="session-list">
+                            {[...exProg.sessions].reverse().map((s) => (
+                              <li key={s.dateKey} className="session-row">
+                                <div>
+                                  <strong className="session-row__date">
+                                    {new Date(s.timestamp).toLocaleDateString(undefined, {
+                                      weekday: 'short',
+                                      month: 'short',
+                                      day: 'numeric',
+                                    })}
+                                  </strong>
+                                  <span className="session-row__meta">
+                                    {s.totalSets} {s.totalSets === 1 ? 'set' : 'sets'} · Est. 1RM{' '}
+                                    {formatWeight(s.bestE1rmKg, unit)}
+                                  </span>
+                                </div>
+                                <div className="session-row__right">
+                                  {s.isWeightPr && (
+                                    <span className="tag tag--accent">
+                                      <IconStar size={12} /> PR
+                                    </span>
+                                  )}
+                                  <strong className="session-row__weight">
+                                    {formatWeight(s.bestWeightKg, unit)}
+                                  </strong>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </article>
                   );
                 })}
               </div>
             )}
           </section>
-
-          {/* 12-Week Consistency Calendar */}
-          <section className="card" aria-label="12-week consistency calendar">
-            <div className="card__head card__head--wrap">
-              <div>
-                <h2 className="card__title">12-Week Consistency</h2>
-                <p className="card__sub">
-                  Every lit square is a day you showed up. Weeks run Monday to Sunday.
-                </p>
-              </div>
-              {selectedDateKey && (
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setSelectedDateKey(null)}
-                >
-                  Show All Days
-                </button>
-              )}
-            </div>
-            <ConsistencyCalendar
-              cells={calendarCells}
-              selectedDateKey={selectedDateKey}
-              onSelectDate={handleToggleDateFilter}
-            />
-          </section>
         </>
       ) : (
         <>
-          {/* Per-Exercise KPI Cards */}
-          <section className="kpi-grid" aria-label="Strength summary metrics">
+          {/* Dashboard KPI Summary */}
+          <section className="kpi-grid" aria-label="Workout dashboard overview">
             <div className="kpi-card">
-              <span className="kpi-card__label">Total Sessions</span>
-              <strong className="kpi-card__value">{progress?.totalSessions ?? 0}</strong>
+              <span className="kpi-card__label">Training Days</span>
+              <strong className="kpi-card__value">{totalTrainingDays}</strong>
               <span className="kpi-card__sub">
-                {progress?.totalSets ?? 0} {(progress?.totalSets ?? 0) === 1 ? 'set' : 'sets'} on{' '}
-                {exerciseName}
+                {sets.length} total {sets.length === 1 ? 'set' : 'sets'} logged
               </span>
             </div>
 
             <div className="kpi-card">
-              <span className="kpi-card__label">Best Weight · {exerciseName}</span>
-              <strong className="kpi-card__value">
-                {progress?.currentBestKg !== null && progress?.currentBestKg !== undefined
-                  ? formatWeight(progress.currentBestKg, unit)
-                  : '—'}
-              </strong>
+              <span className="kpi-card__label">My Exercises</span>
+              <strong className="kpi-card__value">{myExercises.length}</strong>
               <span className="kpi-card__sub">
-                {progress?.firstSessionBestKg !== null &&
-                progress?.firstSessionBestKg !== undefined &&
-                progress.currentBestKg !== null
-                  ? `Since start: ${formatWeight(progress.firstSessionBestKg, unit)} → ${formatWeight(
-                      progress.currentBestKg,
-                      unit
-                    )}${progress.changePct !== null && progress.changePct > 0 ? ` (+${progress.changePct}%)` : ''}`
-                  : 'Log your first set to start'}
+                {loggedExerciseIds.size} with logged sets
               </span>
             </div>
 
             <div className="kpi-card">
-              <span className="kpi-card__label">Est. 1RM (Epley)</span>
+              <span className="kpi-card__label">Weekly Goal</span>
               <strong className="kpi-card__value">
-                {progress?.bestE1rmKg !== null && progress?.bestE1rmKg !== undefined
-                  ? formatWeight(progress.bestE1rmKg, unit)
-                  : '—'}
+                {weekly.daysCompleted} / {settings.weeklyGoal}
               </strong>
-              <span className="kpi-card__sub">Estimated max weight for 1 single rep</span>
+              <span className="kpi-card__sub">Training days this week</span>
             </div>
 
             <div className="kpi-card">
               <span className="kpi-card__label">Personal Records</span>
-              <strong className="kpi-card__value">{prCount}</strong>
+              <strong className="kpi-card__value">{totalDailyPrs}</strong>
               <span className="kpi-card__sub">
-                Weekly goal: {weekly.daysCompleted} / {settings.weeklyGoal} days
+                {dailyRecords.length > 0
+                  ? `Latest: ${new Date(dailyRecords[0].timestamp).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                    })}`
+                  : 'Log sets to unlock PRs'}
               </span>
             </div>
           </section>
 
-          {/* Main Chart Card */}
-          <section className="card" aria-label={`${exerciseName} strength chart`}>
+          {/* Dashboard View Switch: Beginner-Friendly Simple View vs Graphs */}
+          <section className="card" aria-label="Your strength progress summary">
             <div className="card__head card__head--wrap">
               <div>
-                <h2 className="card__title">{exerciseName} Progression</h2>
+                <h2 className="card__title">Your Strength Progress</h2>
+                <p className="card__sub">
+                  {dashboardStyle === 'simple'
+                    ? 'Plain-English before & after cards for every lift — no chart reading required.'
+                    : 'Visual graphs of your starting weights and weekly progression.'}
+                </p>
+              </div>
+              <div className="segmented" role="group" aria-label="Dashboard display style">
+                <button
+                  type="button"
+                  className={`segmented__btn ${dashboardStyle === 'simple' ? 'is-active' : ''}`}
+                  onClick={() => setDashboardStyle('simple')}
+                  aria-pressed={dashboardStyle === 'simple'}
+                >
+                  Simple
+                </button>
+                <button
+                  type="button"
+                  className={`segmented__btn ${dashboardStyle === 'graphs' ? 'is-active' : ''}`}
+                  onClick={() => setDashboardStyle('graphs')}
+                  aria-pressed={dashboardStyle === 'graphs'}
+                >
+                  Graphs
+                </button>
+              </div>
+            </div>
+
+            {dashboardStyle === 'simple' ? (
+              <>
+                {/* Plain-English Strength Story Banner */}
+                <div
+                  className={`story-banner ${
+                    dashboardStory.improvedLifts > 0 ? 'story-banner--up' : ''
+                  }`}
+                  role="status"
+                >
+                  {dashboardStory.totalLifts === 0 ? (
+                    <p className="story-banner__text">
+                      Log your first set on <strong>Workout Log</strong> to start your strength
+                      story — we&apos;ll show every pound you gain in plain English.
+                    </p>
+                  ) : dashboardStory.improvedLifts > 0 ? (
+                    <p className="story-banner__text">
+                      You&apos;re{' '}
+                      <strong className="story-banner__accent">
+                        +{formatWeight(dashboardStory.totalGainedKg, unit)} stronger
+                      </strong>{' '}
+                      across{' '}
+                      <strong>
+                        {dashboardStory.improvedLifts}{' '}
+                        {dashboardStory.improvedLifts === 1 ? 'lift' : 'lifts'}
+                      </strong>{' '}
+                      since you started.
+                      {dashboardStory.biggestJump && (
+                        <>
+                          {' '}
+                          Biggest jump:{' '}
+                          <strong>
+                            {dashboardStory.biggestJump.name} (+
+                            {formatWeight(dashboardStory.biggestJump.gainKg, unit)})
+                          </strong>
+                          .
+                        </>
+                      )}
+                    </p>
+                  ) : (
+                    <p className="story-banner__text">
+                      You&apos;ve set your starting weights on{' '}
+                      <strong>
+                        {dashboardStory.totalLifts}{' '}
+                        {dashboardStory.totalLifts === 1 ? 'lift' : 'lifts'}
+                      </strong>
+                      . Whenever you lift heavier, edit the weight in{' '}
+                      <strong>Daily Records</strong> and your progress will appear right here.
+                    </p>
+                  )}
+                </div>
+
+                {loggedExerciseSummaries.length === 0 ? (
+                  <div className="empty-state">
+                    <p className="empty-state__title">No lifts to compare yet</p>
+                    <p className="empty-state__desc">
+                      Once you log an exercise, you&apos;ll see a clear Before → Now card and animal
+                      strength comparison here.
+                    </p>
+                    <div className="card__footer-action">
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        onClick={() => onNavigate('log')}
+                      >
+                        Log Your First Set <IconArrowRight size={17} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="simple-progress-grid">
+                      {loggedExerciseSummaries.map(({ exercise, progress: exProg, weekly: exWeekly }) => {
+                        const startKg = exProg.firstSetWeightKg ?? exProg.firstSessionBestKg;
+                        const nowKg = exProg.currentBestKg;
+                        if (startKg === null || nowKg === null) return null;
+
+                        const gainKg = nowKg - startKg;
+                        const hasGain = gainKg > 0;
+                        const pct =
+                          exProg.changeFromFirstSetPct !== null && exProg.changeFromFirstSetPct > 0
+                            ? exProg.changeFromFirstSetPct
+                            : exProg.changePct;
+                        const animal = getAnimal(nowKg);
+                        const firstWeekNum = exWeekly.weeks[0]?.weekNumber ?? 1;
+                        const latestWeekNum =
+                          exWeekly.latestWeek?.weekNumber ?? firstWeekNum;
+
+                        return (
+                          <article key={exercise.id} className="simple-lift-card">
+                            <div className="simple-lift-card__head">
+                              <h3 className="simple-lift-card__name">{exercise.name}</h3>
+                              {hasGain ? (
+                                <span className="tag tag--accent">
+                                  +{formatWeight(gainKg, unit)} stronger
+                                  {pct !== null && pct > 0 ? ` (+${pct}%)` : ''}
+                                </span>
+                              ) : (
+                                <span className="tag">Starting point</span>
+                              )}
+                            </div>
+
+                            <div className="then-now-box" aria-label={`${exercise.name} before and after`}>
+                              <div className="then-now-box__side">
+                                <span className="then-now-box__label">
+                                  Started · Week {firstWeekNum}
+                                </span>
+                                <strong className="then-now-box__val">
+                                  {formatWeight(startKg, unit)}
+                                </strong>
+                              </div>
+                              <span className="then-now-box__arrow" aria-hidden="true">
+                                →
+                              </span>
+                              <div className="then-now-box__side then-now-box__side--now">
+                                <span className="then-now-box__label">
+                                  Now · Week {latestWeekNum}
+                                </span>
+                                <strong
+                                  className={`then-now-box__val ${
+                                    hasGain ? 'then-now-box__val--up' : ''
+                                  }`}
+                                >
+                                  {formatWeight(nowKg, unit)}
+                                </strong>
+                              </div>
+                            </div>
+
+                            {/* Fun Animal Strength Meter */}
+                            <div className="simple-animal-meter">
+                              <div className="simple-animal-meter__top">
+                                <span className="simple-animal-meter__title">
+                                  <span aria-hidden="true">{animal.current.emoji}</span> Strong as a{' '}
+                                  <strong>{animal.current.name}</strong>
+                                </span>
+                                {animal.next ? (
+                                  <span className="simple-animal-meter__next">
+                                    {formatWeight(animal.kgToNext, unit)} to {animal.next.name}
+                                  </span>
+                                ) : (
+                                  <span className="simple-animal-meter__next">Top tier!</span>
+                                )}
+                              </div>
+                              <div
+                                className="simple-animal-meter__track"
+                                role="progressbar"
+                                aria-valuenow={animal.progressPct}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-label={`Progress toward ${animal.next?.name ?? animal.current.name}`}
+                              >
+                                <div
+                                  className="simple-animal-meter__fill"
+                                  style={{ width: `${animal.progressPct}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="simple-lift-card__actions">
+                              <button
+                                type="button"
+                                className="btn btn--secondary btn--sm"
+                                onClick={() => editExerciseInDailyRecords(exercise)}
+                              >
+                                <IconEdit size={14} /> Edit Weight
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={() => inspectExercise(exercise.id)}
+                              >
+                                Weekly Log <IconArrowRight size={14} />
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                    <p className="simple-progress-disclaimer">
+                      Animal comparisons are for fun and use rough body-weight estimates.
+                    </p>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <ExerciseSummaryChart
+                  items={exerciseSummaryGraphItems}
+                  unit={unit}
+                  onSelectExercise={inspectExercise}
+                />
+
+                {sets.length === 0 && (
+                  <div className="card__footer-action">
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      onClick={() => onNavigate('log')}
+                    >
+                      Log Your First Set <IconArrowRight size={17} />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* All Lifts Progression Graphs (shown in Graphs mode) */}
+          {dashboardStyle === 'graphs' && (
+            <section className="card" aria-label="All lifts strength progression graphs">
+            <div className="card__head card__head--wrap">
+              <div>
+                <h2 className="card__title">Progression Graphs — By Exercise</h2>
                 <p className="card__sub">
                   {metric === 'weight'
-                    ? 'Heaviest weight lifted in each training session.'
+                    ? 'Heaviest weight lifted per session across every exercise you have logged.'
                     : 'Estimated 1-rep max (Epley formula) — compares different rep ranges fairly.'}
                 </p>
               </div>
-              <div className="segmented" role="group" aria-label="Chart metric">
+              <div className="segmented" role="group" aria-label="Strength chart metric">
                 <button
                   type="button"
                   className={`segmented__btn ${metric === 'weight' ? 'is-active' : ''}`}
@@ -1045,95 +1450,55 @@ export function HistoryPage({
               </div>
             </div>
 
-            <ProgressChart
-              sessions={progress?.sessions ?? []}
-              metric={metric}
-              unit={unit}
-              exerciseName={exerciseName}
-            />
-
-            {sets.length === 0 && (
-              <div className="card__footer-action">
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => onNavigate('log')}
-                >
-                  Log Your First Set <IconArrowRight size={17} />
-                </button>
+            {loggedExerciseSummaries.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-state__title">No lift graphs yet</p>
+                <p className="empty-state__desc">
+                  Once you log sets on Workout Log, each exercise&apos;s progression graph will
+                  appear here automatically.
+                </p>
               </div>
-            )}
-          </section>
-
-          {/* Consistency & Exercise Sessions */}
-          <div className="history-bottom-grid">
-            <section className="card" aria-label="12-week consistency calendar">
-              <div className="card__head">
-                <div>
-                  <h2 className="card__title">12-Week Consistency</h2>
-                  <p className="card__sub">
-                    Every lit square is a day you showed up. Weeks run Monday to Sunday.
-                  </p>
-                </div>
-              </div>
-              <ConsistencyCalendar cells={calendarCells} />
-            </section>
-
-            <section className="card" aria-label={`${exerciseName} session history`}>
-              <div className="card__head">
-                <div>
-                  <h2 className="card__title">{exerciseName} Sessions</h2>
-                  <p className="card__sub">
-                    {progress && progress.sessions.length > 0
-                      ? `${progress.sessions.length} ${progress.sessions.length === 1 ? 'session' : 'sessions'} recorded`
-                      : 'No sessions yet'}
-                  </p>
-                </div>
-              </div>
-
-              {!progress || progress.sessions.length === 0 ? (
-                <div className="empty-state">
-                  <p className="empty-state__title">No history for {exerciseName}</p>
-                  <p className="empty-state__desc">
-                    Log a set on the Workout Log tab to see session breakdowns here.
-                  </p>
-                </div>
-              ) : (
-                <ul className="session-list">
-                  {[...progress.sessions].reverse().map((s) => {
-                    const isPr = metric === 'weight' ? s.isWeightPr : s.isE1rmPr;
-                    return (
-                      <li key={s.dateKey} className="session-row">
+            ) : (
+              <div className="dashboard-graphs-grid">
+                {loggedExerciseSummaries.map(({ exercise, progress: exProg, chartPoints }) => {
+                  const startKg = exProg.firstSetWeightKg ?? exProg.firstSessionBestKg;
+                  const pct =
+                    exProg.changeFromFirstSetPct !== null && exProg.changeFromFirstSetPct > 0
+                      ? exProg.changeFromFirstSetPct
+                      : exProg.changePct;
+                  return (
+                    <article key={exercise.id} className="dashboard-graph-card">
+                      <div className="dashboard-graph-card__head">
                         <div>
-                          <strong className="session-row__date">
-                            {new Date(s.timestamp).toLocaleDateString(undefined, {
-                              weekday: 'short',
-                              month: 'short',
-                              day: 'numeric',
-                            })}
-                          </strong>
-                          <span className="session-row__meta">
-                            {s.totalSets} {s.totalSets === 1 ? 'set' : 'sets'} · Est. 1RM{' '}
-                            {formatWeight(s.bestE1rmKg, unit)}
+                          <h3 className="dashboard-graph-card__title">{exercise.name}</h3>
+                          <span className="dashboard-graph-card__meta">
+                            {startKg !== null && exProg.currentBestKg !== null
+                              ? `Start ${formatWeight(startKg, unit)} → Current ${formatWeight(exProg.currentBestKg, unit)}`
+                              : `${exProg.totalSets} sets`}
+                            {pct !== null && pct > 0 ? ` (+${pct}%)` : ''}
                           </span>
                         </div>
-                        <div className="session-row__right">
-                          {isPr && (
-                            <span className="tag tag--accent">
-                              <IconStar size={12} /> PR
-                            </span>
-                          )}
-                          <strong className="session-row__weight">
-                            {formatWeight(s.bestWeightKg, unit)}
-                          </strong>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => inspectExercise(exercise.id)}
+                        >
+                          Weekly View <IconArrowRight size={14} />
+                        </button>
+                      </div>
+                      <ProgressChart
+                        sessions={chartPoints}
+                        metric={metric}
+                        unit={unit}
+                        exerciseName={exercise.name}
+                      />
+                    </article>
+                  );
+                })}
+              </div>
+            )}
             </section>
-          </div>
+          )}
         </>
       )}
     </div>

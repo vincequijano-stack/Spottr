@@ -816,3 +816,271 @@ export function replaceExerciseIdInList(
   }
   return result;
 }
+
+export interface WeeklyLiftRecord {
+  /** 1-based training week number since this exercise's first logged week */
+  weekNumber: number;
+  /** Local Monday YYYY-MM-DD key for this week */
+  weekStartKey: string;
+  /** Local Monday 00:00 timestamp */
+  weekStartTs: number;
+  /** Local Sunday timestamp */
+  weekEndTs: number;
+  /** Whole weeks elapsed between this week and the current week (0 = this week, 1 = last week) */
+  weeksAgo: number;
+  /** Heaviest weight lifted during this week (kg) */
+  bestWeightKg: number;
+  /** Reps performed on the heaviest set of this week */
+  bestReps: number;
+  /** Highest estimated 1RM during this week (kg) */
+  bestE1rmKg: number;
+  /** Total sets logged for this exercise during this week */
+  totalSets: number;
+  /** Distinct training days for this exercise during this week */
+  sessionDays: number;
+  /** Difference in bestWeightKg compared to the previous logged week (null for first week) */
+  deltaKg: number | null;
+  /** Percentage change in bestWeightKg compared to the previous logged week (null for first week) */
+  deltaPct: number | null;
+  /** True if this week's best weight exceeded all previous logged weeks */
+  isPr: boolean;
+}
+
+export interface WeeklyExerciseProgression {
+  exerciseId: string;
+  /** Chronological list of logged weeks (oldest first: Week 1, Week 2, ...) */
+  weeks: WeeklyLiftRecord[];
+  latestWeek: WeeklyLiftRecord | null;
+  previousWeek: WeeklyLiftRecord | null;
+  /** Change from latestWeek vs previousWeek (kg) */
+  weekOverWeekDeltaKg: number | null;
+  /** Percentage change from latestWeek vs previousWeek */
+  weekOverWeekDeltaPct: number | null;
+  /** Total gain from Week 1 to latestWeek (kg) */
+  totalGainKg: number | null;
+  /** Total percentage gain from Week 1 to latestWeek */
+  totalGainPct: number | null;
+}
+
+function utcDayNumber(date: Date): number {
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+}
+
+/**
+ * Formats a relative week distance into friendly beginner text.
+ */
+export function formatWeeksAgo(weeksAgo: number): string {
+  if (weeksAgo <= 0) return 'This week';
+  if (weeksAgo === 1) return '1 week ago';
+  return `${weeksAgo} weeks ago`;
+}
+
+/**
+ * Groups an exercise's active sets by Monday-start training week so lifters can
+ * directly compare old weeks to recent weeks (e.g. Week 1: 70 lb -> Week 2: 75 lb)
+ * and verify whether they are gaining strength.
+ */
+export function getWeeklyExerciseProgression(
+  sets: readonly WorkoutSetLike[],
+  exerciseId: string,
+  now: Date = new Date()
+): WeeklyExerciseProgression {
+  const filtered = sets
+    .filter((s) => !s.deletedAt && s.exerciseId === exerciseId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+
+  if (filtered.length === 0) {
+    return {
+      exerciseId,
+      weeks: [],
+      latestWeek: null,
+      previousWeek: null,
+      weekOverWeekDeltaKg: null,
+      weekOverWeekDeltaPct: null,
+      totalGainKg: null,
+      totalGainPct: null,
+    };
+  }
+
+  const byWeek = new Map<string, { monday: Date; sets: WorkoutSetLike[] }>();
+  for (const s of filtered) {
+    const monday = startOfWeekMonday(new Date(s.createdAt));
+    const key = localDateKey(monday.getTime());
+    const bucket = byWeek.get(key);
+    if (bucket) {
+      bucket.sets.push(s);
+    } else {
+      byWeek.set(key, { monday, sets: [s] });
+    }
+  }
+
+  const sortedKeys = Array.from(byWeek.keys()).sort();
+  const firstMondayDay = utcDayNumber(byWeek.get(sortedKeys[0])!.monday);
+  const currentMondayDay = utcDayNumber(startOfWeekMonday(now));
+
+  let runningBestKg = 0;
+  let prevBestKg: number | null = null;
+
+  const weeks: WeeklyLiftRecord[] = sortedKeys.map((weekStartKey, idx) => {
+    const { monday, sets: weekSets } = byWeek.get(weekStartKey)!;
+    const mondayDay = utcDayNumber(monday);
+    const weekNumber = Math.max(1, Math.round((mondayDay - firstMondayDay) / 7) + 1);
+    const weeksAgo = Math.max(0, Math.round((currentMondayDay - mondayDay) / 7));
+
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    const daySet = new Set<string>();
+
+    let bestWeightKg = 0;
+    let bestReps = 0;
+    let bestE1rmKg = 0;
+
+    for (const s of weekSets) {
+      daySet.add(localDateKey(s.createdAt));
+      if (s.weightKg > bestWeightKg || (s.weightKg === bestWeightKg && s.reps > bestReps)) {
+        bestWeightKg = s.weightKg;
+        bestReps = s.reps;
+      }
+      const est = e1rm(s.weightKg, s.reps);
+      if (est > bestE1rmKg) bestE1rmKg = est;
+    }
+
+    const deltaKg = prevBestKg !== null ? round1(bestWeightKg - prevBestKg) : null;
+    const deltaPct =
+      prevBestKg !== null && prevBestKg > 0
+        ? Math.round(((bestWeightKg - prevBestKg) / prevBestKg) * 100)
+        : null;
+    const isPr = idx > 0 && bestWeightKg > runningBestKg;
+
+    if (bestWeightKg > runningBestKg) runningBestKg = bestWeightKg;
+    prevBestKg = bestWeightKg;
+
+    return {
+      weekNumber,
+      weekStartKey,
+      weekStartTs: monday.getTime(),
+      weekEndTs: sunday.getTime(),
+      weeksAgo,
+      bestWeightKg,
+      bestReps,
+      bestE1rmKg,
+      totalSets: weekSets.length,
+      sessionDays: daySet.size,
+      deltaKg,
+      deltaPct,
+      isPr,
+    };
+  });
+
+  const firstWeek = weeks[0];
+  const latestWeek = weeks[weeks.length - 1];
+  const previousWeek = weeks.length >= 2 ? weeks[weeks.length - 2] : null;
+
+  const weekOverWeekDeltaKg = previousWeek ? round1(latestWeek.bestWeightKg - previousWeek.bestWeightKg) : null;
+  const weekOverWeekDeltaPct =
+    previousWeek && previousWeek.bestWeightKg > 0
+      ? Math.round(((latestWeek.bestWeightKg - previousWeek.bestWeightKg) / previousWeek.bestWeightKg) * 100)
+      : null;
+
+  const totalGainKg = weeks.length >= 2 ? round1(latestWeek.bestWeightKg - firstWeek.bestWeightKg) : null;
+  const totalGainPct =
+    weeks.length >= 2 && firstWeek.bestWeightKg > 0
+      ? Math.round(((latestWeek.bestWeightKg - firstWeek.bestWeightKg) / firstWeek.bestWeightKg) * 100)
+      : null;
+
+  return {
+    exerciseId,
+    weeks,
+    latestWeek,
+    previousWeek,
+    weekOverWeekDeltaKg,
+    weekOverWeekDeltaPct,
+    totalGainKg,
+    totalGainPct,
+  };
+}
+
+export interface ChartPoint extends SessionPoint {
+  /** Optional custom X-axis / readout label (e.g. "Week 1", "Week 2", "Start") */
+  label?: string;
+}
+
+/**
+ * Builds chart points for the Dashboard's weekly strength graph.
+ * - Multi-week lifts plot one point per week ("Week 1", "Week 2", ...).
+ * - Single-week lifts where the user already increased weight (e.g. edited from 100 lb to 110 lb)
+ *   plot "Start" -> "Week 1" so the progress curve appears immediately.
+ * - Single-weight lifts return 1 point ("Week 1") so ProgressChart shows "Your starting point".
+ */
+export function buildWeeklyChartPoints(
+  sets: readonly WorkoutSetLike[],
+  exerciseId: string,
+  now: Date = new Date()
+): ChartPoint[] {
+  const prog = getWeeklyExerciseProgression(sets, exerciseId, now);
+  if (prog.weeks.length === 0) return [];
+
+  if (prog.weeks.length >= 2) {
+    let runningBestE1rm = 0;
+    return prog.weeks.map((wk, idx) => {
+      const isE1rmPr = idx > 0 && wk.bestE1rmKg > runningBestE1rm;
+      if (wk.bestE1rmKg > runningBestE1rm) runningBestE1rm = wk.bestE1rmKg;
+      return {
+        dateKey: wk.weekStartKey,
+        timestamp: wk.weekStartTs,
+        bestWeightKg: wk.bestWeightKg,
+        bestE1rmKg: wk.bestE1rmKg,
+        totalSets: wk.totalSets,
+        isWeightPr: wk.isPr,
+        isE1rmPr,
+        label: `Week ${wk.weekNumber}`,
+      };
+    });
+  }
+
+  // Exactly 1 week logged so far
+  const onlyWeek = prog.weeks[0];
+  const activeSets = sets
+    .filter((s) => !s.deletedAt && s.exerciseId === exerciseId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const firstSet = activeSets[0];
+  const latestSet = activeSets[activeSets.length - 1];
+
+  if (firstSet && latestSet && firstSet.weightKg !== onlyWeek.bestWeightKg) {
+    const firstE1rm = e1rm(firstSet.weightKg, firstSet.reps);
+    return [
+      {
+        dateKey: `${onlyWeek.weekStartKey}-start`,
+        timestamp: firstSet.createdAt,
+        bestWeightKg: firstSet.weightKg,
+        bestE1rmKg: firstE1rm,
+        totalSets: 1,
+        isWeightPr: false,
+        isE1rmPr: false,
+        label: 'Start',
+      },
+      {
+        dateKey: onlyWeek.weekStartKey,
+        timestamp: latestSet.createdAt,
+        bestWeightKg: onlyWeek.bestWeightKg,
+        bestE1rmKg: onlyWeek.bestE1rmKg,
+        totalSets: onlyWeek.totalSets,
+        isWeightPr: onlyWeek.bestWeightKg > firstSet.weightKg,
+        isE1rmPr: onlyWeek.bestE1rmKg > firstE1rm,
+        label: `Week ${onlyWeek.weekNumber}`,
+      },
+    ];
+  }
+
+  return [
+    {
+      dateKey: onlyWeek.weekStartKey,
+      timestamp: onlyWeek.weekStartTs,
+      bestWeightKg: onlyWeek.bestWeightKg,
+      bestE1rmKg: onlyWeek.bestE1rmKg,
+      totalSets: onlyWeek.totalSets,
+      isWeightPr: false,
+      isE1rmPr: false,
+      label: `Week ${onlyWeek.weekNumber}`,
+    },
+  ];
+}
