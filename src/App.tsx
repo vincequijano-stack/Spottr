@@ -7,9 +7,11 @@ import { HistoryPage } from './pages/History';
 import { AnimalsPage } from './pages/Animals';
 import { SettingsPage } from './pages/Settings';
 import { ScheduleSetup } from './components/ScheduleSetup';
+import { HelpGuideModal } from './components/HelpGuideModal';
 import {
   IconChart,
   IconDumbbell,
+  IconHelp,
   IconPaw,
   IconSettings,
   SpottrMark,
@@ -45,6 +47,7 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function App({ storageError }: AppProps) {
   const [route, setRoute] = useState<AppRoute>(() => parseHashRoute(window.location.hash));
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const { settings, loading: settingsLoading } = useSettings();
   const { exercises, loading: exercisesLoading } = useExercises();
@@ -148,6 +151,16 @@ export function App({ storageError }: AppProps) {
               </a>
             );
           })}
+          <button
+            type="button"
+            className={`sidebar-link sidebar-link--help ${helpOpen ? 'is-active' : ''}`}
+            onClick={() => setHelpOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={helpOpen}
+          >
+            <IconHelp size={20} />
+            <span>How to Use</span>
+          </button>
         </nav>
 
         <div className="sidebar__footer">
@@ -200,6 +213,17 @@ export function App({ storageError }: AppProps) {
           </div>
 
           <div className="topbar__right">
+            <button
+              type="button"
+              className="icon-btn icon-btn--subtle topbar__help-mobile"
+              onClick={() => setHelpOpen(true)}
+              aria-label="How to use Spottr"
+              aria-haspopup="dialog"
+              aria-expanded={helpOpen}
+              title="How to use Spottr"
+            >
+              <IconHelp size={20} />
+            </button>
             <span className="topbar__unit-pill" title="Display weight unit">
               Unit: {settings.unit.toUpperCase()}
             </span>
@@ -264,6 +288,16 @@ export function App({ storageError }: AppProps) {
           );
         })}
       </nav>
+
+      <HelpGuideModal
+        open={helpOpen}
+        activeTab={route}
+        onClose={() => setHelpOpen(false)}
+        onNavigate={(tab) => {
+          setHelpOpen(false);
+          navigate(tab);
+        }}
+      />
     </div>
   );
 }
